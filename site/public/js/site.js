@@ -111,6 +111,27 @@ const io = new IntersectionObserver((es) => es.forEach((e) => {
 }), { rootMargin: "0px 0px -10% 0px" });
 document.querySelectorAll("[data-in]").forEach((el) => (reduce ? el.classList.add("is-in") : io.observe(el)));
 
+/* ---------- hero recording: plays while on screen, never under reduced motion unless asked ---------- */
+const vid = document.getElementById("hero-video");
+const vbtn = document.getElementById("hero-toggle");
+if (vid && vbtn) {
+  let held = reduce; // reduced motion starts paused; the button still lets people play it
+  const label = () => { vbtn.textContent = vid.paused ? "Play" : "Pause"; };
+  vid.addEventListener("play", label);
+  vid.addEventListener("pause", label);
+  vbtn.hidden = false;
+  label();
+  vbtn.addEventListener("click", () => {
+    if (vid.paused) { held = false; vid.play().catch(() => {}); }
+    else { held = true; vid.pause(); }
+  });
+  new IntersectionObserver(([e]) => {
+    if (held) return;
+    if (e.isIntersecting) vid.play().catch(() => {});
+    else vid.pause();
+  }, { threshold: 0.25 }).observe(vid);
+}
+
 /* ---------- copy buttons ---------- */
 for (const b of document.querySelectorAll("[data-copy]")) {
   b.addEventListener("click", async () => {

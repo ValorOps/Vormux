@@ -43,6 +43,8 @@ node site/tools/shots.cjs demo        # frames into /tmp/vormux-shots/demo (abou
 
 Then turn the frames into `demo.webp` with Pillow at 1200 px wide, 100 ms a frame, 2.5 s on the last (quality 60, `minimize_size`), and save frame 85 as `demo-still.webp`.
 
+The hero plays the same recording as a video (`public/assets/video/hero.webm` and `.mp4`, made from the demo frames with ffmpeg at 10 fps plus a 2 second hold on the last frame; VP9 at CRF 38, H.264 at CRF 26). It plays only while on screen, has a Pause button, and stays paused on its poster (`hero-1440.webp`) under reduced motion until someone presses Play. The download section's icon is inline SVG whose vortex turns and border breathes, also only without reduced motion.
+
 When you change a CSS or JS file, bump its `?v=` in `index.html` so browsers pick up the new one.
 
 ## Design notes
