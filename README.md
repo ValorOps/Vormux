@@ -27,7 +27,7 @@
 - **21 themes**, light and dark following macOS, plus iTerm2 and Ghostty theme import.
 - **Nothing installed on remote hosts.** Vormux uses your system `ssh` and your `~/.ssh/config`, stores no passwords or keys, and leaves no files behind on the hosts you connect to.
 
-Status: early development, version 0.1.0, for macOS and Windows. Download it from [Releases](https://github.com/ValorOps/Vormux/releases), or build it from source as below.
+Status: early development, version 0.1.1, for macOS and Windows. Download it from [Releases](https://github.com/ValorOps/Vormux/releases), or build it from source as below.
 
 ## Contents
 
