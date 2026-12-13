@@ -1,6 +1,6 @@
 [package]
 name = "vormux"
-version = "0.1.1"
+version = "0.1.2"
 description = "Host-first terminal for sysadmins and MSP techs"
 authors = ["ValorOps"]
 license = "MIT"
@@ -43,6 +43,10 @@ windows-sys = { version = "0.61", features = [
   "Win32_UI_Shell",
   "Win32_UI_WindowsAndMessaging",
 ] }
+
+[target.'cfg(any(target_os = "macos", windows, target_os = "linux"))'.dependencies]
+tauri-plugin-process = "2"
+tauri-plugin-updater = "2"
 
 
 # Read the optimization guideline for more details: https://tauri.app/concept/size/#cargo-configuration

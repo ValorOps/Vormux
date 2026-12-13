@@ -1959,3 +1959,47 @@ body.sidebar-collapsed .rack-top {
 body.rack-open #rack-btn {
   color: var(--accent);
 }
+
+/* ---- update offer (updates.ts) ---- */
+
+.update-card {
+  position: fixed;
+  right: 16px;
+  bottom: 16px;
+  z-index: 60;
+  width: 300px;
+  padding: 12px 14px;
+  color: var(--text);
+  border: 1px solid rgb(var(--fg-rgb) / 0.12);
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--panel-raised) 96%, transparent);
+  -webkit-backdrop-filter: blur(20px);
+  backdrop-filter: blur(20px);
+  box-shadow: 0 12px 32px rgb(0 0 0 / 0.5);
+}
+.update-title {
+  font-weight: 600;
+  margin-bottom: 4px;
+}
+.update-note {
+  margin: 0 0 8px;
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.4;
+}
+.update-status:empty {
+  display: none;
+}
+.update-buttons {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+}
+.update-install {
+  color: #fff;
+  background: var(--accent);
+  border-color: transparent;
+}
+.update-install:hover {
+  background: color-mix(in srgb, var(--accent) 85%, #000);
+}
