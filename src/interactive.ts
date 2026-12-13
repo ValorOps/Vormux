@@ -14,6 +14,9 @@ const ALWAYS = new Set([
   "vi", "vim", "nvim", "nano", "emacs", "less", "more", "man", "top", "htop", "btop",
   "watch", "journalctl", "mc", "ranger", "nmtui", "alsamixer", "visudo", "crontab",
   "passwd", "read",
+  // AI coding agents: they sit at their own prompt waiting for you.
+  "claude", "codex", "gemini", "agy", "copilot", "cursor-agent", "hermes", "opencode", "aider",
+  "crush", "amp", "droid", "qwen", "kimi", "kiro-cli", "cline", "goose",
 ]);
 
 /** Shells and REPLs: interactive when started without a script or -c. */

@@ -20,16 +20,37 @@
         </button>
       </div>
       <div id="sidebar-lists">
+        <!-- Each section collapses from its header; the state is remembered. -->
+        <section class="sidebar-section" data-section="workspaces">
         <div class="sidebar-head">
-          <span>Workspaces</span>
+          <button type="button" class="section-toggle" aria-expanded="true" aria-controls="workspace-list" title="Collapse Workspaces">
+            <svg class="chevron" viewBox="0 0 16 16" aria-hidden="true"><path d="M6 4l4 4-4 4" /></svg><span>Workspaces</span><span class="section-count"></span>
+          </button>
           <span class="spacer"></span>
           <button id="new-local" type="button" class="icon-btn" title="New local shell (⌘D opens one in a split)" aria-label="New local shell">
             <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 3v10M3 8h10" /></svg>
           </button>
         </div>
         <ul id="workspace-list" class="entry-list"></ul>
+        </section>
+        <!-- AI coding agents found on this computer, plus your own (src/agents.ts). -->
+        <section class="sidebar-section" data-section="agents">
         <div class="sidebar-head">
-          <span>Remote Hosts</span>
+          <button type="button" class="section-toggle" aria-expanded="true" aria-controls="agent-list" title="Collapse Agents">
+            <svg class="chevron" viewBox="0 0 16 16" aria-hidden="true"><path d="M6 4l4 4-4 4" /></svg><span>Agents</span><span class="section-count"></span>
+          </button>
+          <span class="spacer"></span>
+          <button id="add-agent" type="button" class="icon-btn" title="Add an agent command" aria-label="Add agent">
+            <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 3v10M3 8h10" /></svg>
+          </button>
+        </div>
+        <ul id="agent-list" class="entry-list"></ul>
+        </section>
+        <section class="sidebar-section" data-section="hosts">
+        <div class="sidebar-head">
+          <button type="button" class="section-toggle" aria-expanded="true" aria-controls="host-list" title="Collapse Remote Hosts">
+            <svg class="chevron" viewBox="0 0 16 16" aria-hidden="true"><path d="M6 4l4 4-4 4" /></svg><span>Remote Hosts</span><span class="section-count"></span>
+          </button>
           <span class="spacer"></span>
           <button id="import-hosts" type="button" class="icon-btn" title="Import hosts from ~/.ssh/config" aria-label="Import hosts from ssh config">
             <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 2v8M4.5 6.5 8 10l3.5-3.5M3 13h10" /></svg>
@@ -39,6 +60,7 @@
           </button>
         </div>
         <ul id="host-list" class="entry-list"></ul>
+        </section>
       </div>
       <div id="sidebar-foot">
         <button id="scratch-btn" type="button" class="icon-btn" title="Scratch terminal (⌘J): a throwaway shell in the current folder" aria-label="Scratch terminal">
@@ -128,6 +150,23 @@
           <button id="host-delete" type="button" class="danger" hidden>Delete</button>
           <span class="spacer"></span>
           <button type="button" id="host-cancel">Cancel</button>
+          <button type="submit" class="primary">Save</button>
+        </div>
+      </form>
+    </dialog>
+
+    <dialog id="agent-dialog">
+      <form id="agent-form" method="dialog">
+        <h2 id="agent-form-title">Add agent</h2>
+        <label>Name <input name="name" placeholder="My agent" autocomplete="off" /></label>
+        <label>Command <input name="command" required placeholder="e.g. aider --model sonnet" autocomplete="off" autocapitalize="off" spellcheck="false" /></label>
+        <p class="hint">Runs in a new local shell, in the folder of the workspace you're in. Vormux doesn't install anything: the command must already work in your terminal.</p>
+        <p id="agent-hidden" class="hint" hidden></p>
+        <p id="agent-form-error" class="error" hidden></p>
+        <div class="actions">
+          <button id="agent-delete" type="button" class="danger" hidden>Remove</button>
+          <span class="spacer"></span>
+          <button type="button" id="agent-cancel">Cancel</button>
           <button type="submit" class="primary">Save</button>
         </div>
       </form>

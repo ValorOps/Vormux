@@ -891,3 +891,76 @@ module.exports["data saved under the old racktty names is carried over"] = async
   for (const key of Object.keys(before)) assert.ok(key in after, `${key} carried over`);
   assert.equal(await page.locator('.host[data-id="h1"] .host-note').evaluate((el) => el.style.getPropertyValue("--note-base")), "#5aa9f5");
 };
+
+module.exports["sidebar sections collapse and stay collapsed after a restart"] = async (page) => {
+  const hosts = page.locator('.sidebar-section[data-section="hosts"]');
+  await entry(page, "h1").waitFor();
+  await hosts.locator(".section-toggle").click();
+  assert.equal(await entry(page, "h1").isVisible(), false);
+  assert.equal(await hosts.locator(".section-toggle").getAttribute("aria-expanded"), "false");
+  assert.match(await hosts.locator(".section-count").innerText(), /^\(\d+\)$/);
+  await page.reload();
+  await page.waitForSelector(".term:not([hidden]) .xterm");
+  await page.waitForTimeout(200);
+  assert.equal(await entry(page, "h1").isVisible(), false, "still collapsed after a restart");
+  await hosts.locator(".section-toggle").click();
+  await entry(page, "h1").waitFor();
+  assert.equal(await hosts.locator(".section-count").innerText(), "");
+};
+
+module.exports["a fresh install shows no agents, only a short hint"] = async (page) => {
+  const list = page.locator("#agent-list");
+  await list.locator(".sidebar-empty").waitFor();
+  assert.match(await list.innerText(), /No AI agents found/);
+  assert.equal(await list.locator(".host").count(), 0);
+};
+
+module.exports["agents found on this computer open in their own session"] = async (page) => {
+  await page.evaluate(() => localStorage.setItem("mock.agents", JSON.stringify(["hermes", "claude"])));
+  await page.reload();
+  await page.waitForSelector(".term:not([hidden]) .xterm");
+  await entry(page, "agent:claude").waitFor();
+  // Known agents are listed in a fixed order, whatever order they're found in.
+  assert.deepEqual(await page.locator("#agent-list .host-name").allInnerTexts(), ["Claude Code", "Hermes Agent"]);
+  // Opened from a project folder, the agent starts there.
+  await enter(page, "cd /Users/alex/code/app");
+  await page.waitForTimeout(150);
+  await entry(page, "agent:claude").click();
+  await page.waitForFunction(() => document.querySelector(".term:not([hidden]) .xterm-rows")?.textContent.includes("claude is ready"));
+  assert.match(await screen(page), /exec claude/);
+  assert.match(await page.locator(".pane-view.focused .pane-name").innerText(), /Claude Code/);
+  await page.waitForFunction(() => document.querySelector('.host[data-id="agent:claude"]')?.classList.contains("open"));
+  await page.waitForFunction(() => document.querySelector('.host[data-id="agent:claude"] .host-addr')?.textContent === "~/code/app");
+  // Quitting the agent ends its session.
+  await page.keyboard.press("Control+c");
+  await page.waitForFunction(() => !document.querySelector('.host[data-id="agent:claude"]')?.classList.contains("open") || document.querySelector(".term:not([hidden]) .xterm-rows")?.textContent.includes("process exited"));
+  // Hide one: it leaves the list, and the + dialog can bring it back.
+  await entry(page, "agent:hermes").click({ button: "right" });
+  await page.locator(".context-menu .menu-item", { hasText: "Hide from Sidebar" }).click();
+  assert.equal(await entry(page, "agent:hermes").count(), 0);
+  await page.locator("#add-agent").click();
+  await page.locator("#agent-hidden .link-btn").click();
+  await page.locator("#agent-cancel").click();
+  await entry(page, "agent:hermes").waitFor();
+};
+
+module.exports["you can add, edit and remove your own agent"] = async (page) => {
+  await page.locator("#add-agent").click();
+  await page.locator('#agent-form input[name="command"]').fill("aider --model sonnet");
+  await page.locator('#agent-form button[type="submit"]').click();
+  const mine = page.locator("#agent-list .host").first();
+  await mine.waitFor();
+  assert.equal(await mine.locator(".host-name").innerText(), "aider");
+  assert.equal(await mine.locator(".host-addr").innerText(), "aider");
+  await mine.click({ button: "right" });
+  await page.locator(".context-menu .menu-item", { hasText: "Edit Agent…" }).click();
+  await page.locator('#agent-form input[name="name"]').fill("Aider (Sonnet)");
+  await page.locator('#agent-form button[type="submit"]').click();
+  assert.equal(await mine.locator(".host-name").innerText(), "Aider (Sonnet)");
+  await page.reload();
+  await page.waitForSelector(".term:not([hidden]) .xterm");
+  await page.locator("#agent-list .host").first().waitFor();
+  await page.locator("#agent-list .host").first().click({ button: "right" });
+  await page.locator(".context-menu .menu-item", { hasText: "Remove from Sidebar" }).click();
+  await page.locator("#agent-list .sidebar-empty").waitFor();
+};

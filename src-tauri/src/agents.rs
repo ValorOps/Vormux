@@ -1,0 +1,182 @@
+//! The sidebar's Agents section: which AI coding agent CLIs (claude, codex,
+//! hermes...) are installed on this computer.
+//!
+//! It only looks for files. The one program it runs is the user's own login
+//! shell, once, to learn the PATH it sets up: apps started from Finder get a
+//! short PATH without ~/.local/bin, Homebrew or npm's global folder, which is
+//! where these tools usually live. Nothing is installed or sent anywhere.
+
+use std::io::Read;
+use std::path::{Path, PathBuf};
+use std::process::{Command, Stdio};
+use std::time::{Duration, Instant};
+
+/// How long the login shell gets to print its environment. A slow .zshrc
+/// still leaves the process PATH and the usual install folders.
+const SHELL_TIMEOUT: Duration = Duration::from_secs(4);
+
+/// A command name we look for: a plain file name, nothing that could reach
+/// outside a folder ("../x", "a/b") or read as an option.
+pub fn valid_name(name: &str) -> bool {
+    !name.is_empty()
+        && name.len() <= 64
+        && !name.starts_with(['.', '-'])
+        && name.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '-'))
+}
+
+/// The value of PATH in `env` output (the last PATH= line wins, in case a
+/// startup file printed something that looks like one first).
+pub fn path_from_env(output: &str) -> Option<String> {
+    output
+        .lines()
+        .rev()
+        .find_map(|l| l.strip_prefix("PATH="))
+        .map(str::to_string)
+        .filter(|p| !p.is_empty())
+}
+
+/// The PATH the user's login shell sets up, or None if it can't be read in
+/// time. Asking for `env` works the same in zsh, bash and fish.
+fn login_path() -> Option<String> {
+    if cfg!(windows) {
+        return None;
+    }
+    let shell = crate::pty::user_shell(None);
+    let mut child = Command::new(&shell)
+        // -i too: many people set PATH in ~/.zshrc or ~/.bashrc, which only
+        // interactive shells read.
+        .args(["-l", "-i", "-c", "/usr/bin/env"])
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .spawn()
+        .ok()?;
+    let mut stdout = child.stdout.take()?;
+    let reader = std::thread::spawn(move || {
+        let mut buf = Vec::new();
+        let _ = stdout.read_to_end(&mut buf);
+        buf
+    });
+    let deadline = Instant::now() + SHELL_TIMEOUT;
+    loop {
+        match child.try_wait() {
+            Ok(Some(_)) => break,
+            Ok(None) if Instant::now() < deadline => std::thread::sleep(Duration::from_millis(25)),
+            _ => {
+                let _ = child.kill();
+                let _ = child.wait();
+                return None;
+            }
+        }
+    }
+    let out = reader.join().ok()?;
+    path_from_env(&String::from_utf8_lossy(&out))
+}
+
+/// Folders where these tools' own installers put them, for when no PATH
+/// we can read has them.
+fn usual_folders() -> Vec<PathBuf> {
+    let mut dirs = Vec::new();
+    if let Some(home) = crate::platform::home_dir() {
+        if cfg!(windows) {
+            if let Some(appdata) = std::env::var_os("APPDATA") {
+                dirs.push(PathBuf::from(appdata).join("npm"));
+            }
+            dirs.push(home.join(".local").join("bin"));
+            dirs.push(home.join("scoop").join("shims"));
+        } else {
+            for d in [".local/bin", ".claude/local", "bin", ".npm-global/bin", ".bun/bin", ".cargo/bin", ".opencode/bin", ".amp/bin"] {
+                dirs.push(home.join(d));
+            }
+        }
+    }
+    if !cfg!(windows) {
+        for d in ["/opt/homebrew/bin", "/usr/local/bin", "/usr/bin"] {
+            dirs.push(PathBuf::from(d));
+        }
+    }
+    dirs
+}
+
+/// An installed program by this name in `dir`.
+fn found_in(dir: &Path, name: &str) -> bool {
+    if cfg!(windows) {
+        ["exe", "cmd", "bat", "com"].iter().any(|ext| dir.join(format!("{name}.{ext}")).is_file())
+    } else {
+        executable(&dir.join(name))
+    }
+}
+
+#[cfg(unix)]
+fn executable(p: &Path) -> bool {
+    use std::os::unix::fs::PermissionsExt;
+    std::fs::metadata(p).is_ok_and(|m| m.is_file() && m.permissions().mode() & 0o111 != 0)
+}
+
+#[cfg(not(unix))]
+fn executable(p: &Path) -> bool {
+    p.is_file()
+}
+
+/// Which of `names` are in one of `dirs`, in the order asked.
+pub fn find_in(names: &[String], dirs: &[PathBuf]) -> Vec<String> {
+    names
+        .iter()
+        .filter(|n| valid_name(n))
+        .filter(|n| dirs.iter().any(|d| found_in(d, n)))
+        .cloned()
+        .collect()
+}
+
+/// Which of `names` are installed: on the login shell's PATH, this app's
+/// PATH, or in the usual install folders.
+pub fn find(names: &[String]) -> Vec<String> {
+    let mut dirs: Vec<PathBuf> = Vec::new();
+    for path in [login_path(), std::env::var("PATH").ok()].into_iter().flatten() {
+        dirs.extend(std::env::split_paths(&path));
+    }
+    dirs.extend(usual_folders());
+    let mut seen = std::collections::HashSet::new();
+    dirs.retain(|d| d.is_absolute() && seen.insert(d.clone()));
+    find_in(names, &dirs)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn names_stay_plain() {
+        assert!(valid_name("claude"));
+        assert!(valid_name("kiro-cli"));
+        assert!(valid_name("cursor-agent"));
+        assert!(!valid_name(""));
+        assert!(!valid_name("../bin/sh"));
+        assert!(!valid_name("a/b"));
+        assert!(!valid_name("-rf"));
+        assert!(!valid_name(".hidden"));
+        assert!(!valid_name("two words"));
+    }
+
+    #[test]
+    fn reads_path_from_env_output() {
+        let out = "Welcome!\nHOME=/Users/alex\nPATH=/opt/homebrew/bin:/usr/bin\nSHELL=/bin/zsh\n";
+        assert_eq!(path_from_env(out).as_deref(), Some("/opt/homebrew/bin:/usr/bin"));
+        assert_eq!(path_from_env("HOME=/x\n"), None);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn finds_executables_only() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = std::env::temp_dir().join(format!("vormux-agents-test-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let bin = dir.join("claude");
+        std::fs::write(&bin, "#!/bin/sh\n").unwrap();
+        std::fs::set_permissions(&bin, std::fs::Permissions::from_mode(0o755)).unwrap();
+        std::fs::write(dir.join("codex"), "not executable").unwrap();
+        let names: Vec<String> = ["codex", "claude", "hermes", "../claude"].map(String::from).to_vec();
+        assert_eq!(find_in(&names, &[dir.clone()]), vec!["claude".to_string()]);
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+}

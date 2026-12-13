@@ -114,6 +114,24 @@
     } else if (prog === "sudo") {
       out(s, "[sudo] password for alex: ");
       s.password = true;
+    } else if (prog === "exec") {
+      // An agent from the sidebar (exec claude): it takes over the session,
+      // keeps the terminal in raw mode, and ^C quits it, ending the session.
+      s.agent = args[0];
+      const AGENTS = { claude: "Claude Code", codex: "Codex", hermes: "Hermes Agent" };
+      s.agentScript = [
+        ["you", "Why does the health check on web-01 keep failing?"],
+        ["agent", "/healthz goes to the upstream on port 8081, but the app listens on 8080."],
+        ["agent", "I'll point the upstream at 8080 and reload nginx. Go ahead? (y/n)"],
+      ];
+      const name = AGENTS[args[0]] || args[0];
+      const dir = s.cwd.replace("/Users/alex", "~");
+      out(s, `\x1b[?25l\x1b[2m╭─────────────────────────────────────────────╮\x1b[0m\r\n`);
+      out(s, `\x1b[2m│\x1b[0m \x1b[1;38;5;209m✦\x1b[0m \x1b[1m${name}\x1b[0m${" ".repeat(Math.max(1, 42 - name.length))}\x1b[2m│\x1b[0m\r\n`);
+      out(s, `\x1b[2m│\x1b[0m   \x1b[2m${dir}${" ".repeat(Math.max(1, 42 - dir.length))}\x1b[0m\x1b[2m│\x1b[0m\r\n`);
+      out(s, `\x1b[2m╰─────────────────────────────────────────────╯\x1b[0m\r\n\r\n`);
+      for (const [who, text] of s.agentScript || []) out(s, who === "you" ? `\x1b[2m>\x1b[0m ${text}\r\n\r\n` : `\x1b[38;5;209m●\x1b[0m ${text}\r\n\r\n`);
+      out(s, `\x1b[2m╭─────────────────────────────────────────────╮\x1b[0m\r\n\x1b[2m│\x1b[0m > \x1b[7m \x1b[0m${" ".repeat(41)}\x1b[2m│\x1b[0m\r\n\x1b[2m╰─────────────────────────────────────────────╯\x1b[0m\r\n`);
     } else if (prog === "exit") {
       s.alive = false;
       sessions.delete(s.id);
@@ -195,6 +213,12 @@
           continue;
         }
         if (s.running) {
+          if (ch === "\x03" && s.agent) {
+            s.alive = false;
+            sessions.delete(s.id);
+            send(s.onExit, 0);
+            return;
+          }
           if (ch === "\x03") {
             clearTimeout(s.timer);
             out(s, "^C");
@@ -222,7 +246,7 @@
       const s = sessions.get(id);
       if (!s) return null;
       if (s.password && !s.target) return "password";
-      return s.running ? "line" : "raw";
+      return s.running && !s.agent ? "line" : "raw";
     },
     pty_kill({ id }) {
       const s = sessions.get(id);
@@ -244,6 +268,8 @@
       if (host === "198.51.100.21") return { up: true, ms: 4, error: null, ssh: true, banner: "SSH-2.0-OpenSSH_9.2p1 Debian-2+deb12u3" };
       return { up: true, ms: 2, error: null, ssh: true, banner: "SSH-2.0-OpenSSH_9.6p1 Ubuntu-3ubuntu13.5" };
     },
+    // The agent CLIs "installed" on the demo Mac.
+    agents_find: ({ names }) => names.filter((n) => ["claude", "codex", "hermes"].includes(n)),
     ssh_config_hosts: () => [
       { alias: "nas", hostName: "198.51.100.40", user: "admin", port: 22 },
       { alias: "jump-fw", hostName: "fw.example.net", user: "", port: 2222 },

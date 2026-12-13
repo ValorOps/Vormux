@@ -10,6 +10,7 @@ import { CommandTracker } from "./commands";
 import { BeatMonitor, BeatReading } from "./heartbeat";
 import { looksLikeSecretPrompt } from "./beat";
 import { isMac } from "./platform";
+import { agentKey } from "./agents";
 
 export interface SessionEvents {
   /** The session's heartbeat changed. */
@@ -47,6 +48,7 @@ const COMMAND_QUIET_MS = 1500;
 
 /** The sidebar id for a target: "local" or the host's id. */
 export function keyFor(target: Target): string {
+  if (target.kind === "agent") return agentKey(target.agent.id);
   return target.kind === "local" ? (target.id ?? "local") : target.host.id;
 }
 
@@ -170,6 +172,7 @@ export class Session {
 
   get name(): string {
     if (this.opts.label) return this.opts.label;
+    if (this.target.kind === "agent") return this.target.agent.name;
     return this.target.kind === "local" ? (this.target.name ?? "Local shell") : this.target.host.name;
   }
 

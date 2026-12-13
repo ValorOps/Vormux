@@ -65,6 +65,11 @@
     } else if (prog === "sudo") {
       out(s, "[sudo] password for alex: ");
       s.password = true;
+    } else if (prog === "exec") {
+      // An agent from the sidebar (exec claude): it takes over the session,
+      // keeps the terminal in raw mode, and ^C quits it, ending the session.
+      s.agent = args[0];
+      out(s, `${args[0]} is ready\r\n> `);
     } else if (prog === "exit") {
       s.alive = false;
       sessions.delete(s.id);
@@ -146,6 +151,12 @@
           continue;
         }
         if (s.running) {
+          if (ch === "\x03" && s.agent) {
+            s.alive = false;
+            sessions.delete(s.id);
+            send(s.onExit, 0);
+            return;
+          }
           if (ch === "\x03") {
             clearTimeout(s.timer);
             out(s, "^C");
@@ -173,7 +184,7 @@
       const s = sessions.get(id);
       if (!s) return null;
       if (s.password && !s.target) return "password";
-      return s.running ? "line" : "raw";
+      return s.running && !s.agent ? "line" : "raw";
     },
     pty_kill({ id }) {
       const s = sessions.get(id);
@@ -195,6 +206,8 @@
       if (host === "198.51.100.21") return { up: true, ms: 4, error: null, ssh: true, banner: "SSH-2.0-OpenSSH_9.2p1 Debian-2+deb12u3" };
       return { up: true, ms: 2, error: null, ssh: true, banner: "SSH-2.0-OpenSSH_9.6p1 Ubuntu-3ubuntu13.5" };
     },
+    // Agent CLIs "installed": none unless a test sets mock.agents.
+    agents_find: ({ names }) => names.filter((n) => JSON.parse(localStorage.getItem("mock.agents") ?? "[]").includes(n)),
     ssh_config_hosts: () => [
       { alias: "nas", hostName: "198.51.100.40", user: "admin", port: 22 },
       { alias: "jump-fw", hostName: "fw.example.net", user: "", port: 2222 },

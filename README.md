@@ -19,7 +19,7 @@
 ## What it does
 
 - **Heartbeat on every session.** A line on each pane and a glow around each sidebar entry show output flowing (green), a quiet command (amber), a possibly stuck one (red) and a waiting password prompt (violet). Sessions that need you float to the top and can notify you.
-- **Hosts and workspaces in a sidebar.** Saved SSH hosts with live reachability badges, import from `~/.ssh/config`, and local shells named after the folder they are in.
+- **Hosts, workspaces and AI agents in a sidebar.** Saved SSH hosts with live reachability badges, import from `~/.ssh/config`, local shells named after the folder they are in, and one-click sessions for the AI coding agents you have installed (Claude Code, Codex, Hermes and more).
 - **Panes, drawers and floats.** Split right or down, float a pane, and give each host its own bottom and right drawers (say, `journalctl -f` and `htop`).
 - **Rack view.** Every open session as a live, glowing tile on a board you can pan and zoom.
 - **Sessions that survive quitting.** With tmux on your Mac, shells and SSH connections carry on after you quit and are picked up when you reopen. Scrollback comes back even after a reboot.
@@ -33,7 +33,7 @@ Status: early development, version 0.1.0, for macOS and Windows. Download it fro
 
 - [Build and run](#build-and-run)
 - [Windows](#windows)
-- [The sidebar: workspaces and hosts](#the-sidebar-workspaces-and-hosts)
+- [The sidebar: workspaces, agents and hosts](#the-sidebar-workspaces-agents-and-hosts)
 - [The heartbeat](#the-heartbeat)
 - [Panes](#panes)
 - [Drawers, tools and the scratch shell](#drawers-tools-and-the-scratch-shell)
@@ -111,9 +111,11 @@ What's different on Windows:
 
 To build on Windows yourself: install the [Tauri prerequisites](https://tauri.app/start/prerequisites/) (Microsoft C++ Build Tools and WebView2, which Windows 11 already has), Rust and Node.js, then `npm install` and `npm run tauri build`.
 
-## The sidebar: workspaces and hosts
+## The sidebar: workspaces, agents and hosts
 
-The sidebar on the left has two sections. **Workspaces** lists your local shells, each named after the folder it is in (`myproject`, with `~/code/myproject` below); **+** there opens another one. Workspaces are saved: one stays listed with its folder after its shell ends, and clicking it starts a shell there again (right-click, **Remove from Sidebar** to drop it). **⌃⌘S** or the button beside the window buttons hides and shows the sidebar.
+The sidebar on the left has three sections, and clicking a section's name collapses or expands its list (Vormux remembers which). **Workspaces** lists your local shells, each named after the folder it is in (`myproject`, with `~/code/myproject` below); **+** there opens another one. Workspaces are saved: one stays listed with its folder after its shell ends, and clicking it starts a shell there again (right-click, **Remove from Sidebar** to drop it). **⌃⌘S** or the button beside the window buttons hides and shows the sidebar.
+
+**Agents** lists the AI coding agents installed on this computer, such as Claude Code (`claude`), Codex, Gemini CLI, Copilot CLI, Hermes Agent, opencode and Aider. Vormux only checks which of these commands exist; it installs nothing and sends nothing anywhere, and the section just says so when none is found. Click one to run it in its own local session, in the folder of the workspace you're in, with the same heartbeat, title and keep-alive as any other session; quitting the agent ends the session. **+** adds your own agent command (say `aider --model sonnet` or `ollama run llama3`), and right-click hides one you don't use.
 
 **Remote Hosts** lists your saved hosts. A pane's title bar reads like a Mac terminal tab: the shell (`zsh`) or the running command, then the folder or host.
 

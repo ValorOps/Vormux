@@ -148,6 +148,28 @@ const shots = {
     await page.context().close();
   },
 
+  /** The Agents section: an agent opened in the project you're in, then sections collapsed. */
+  async agents(browser) {
+    const page = await newPage(browser);
+    await enter(page, "cd /Users/alex/code/infra");
+    await enter(page, "git status");
+    await menu(page, "agent:claude", "Open in Split Right");
+    await page.waitForTimeout(900);
+    await entry(page, "h1").click();
+    await page.waitForTimeout(300);
+    await enter(page, "systemctl status nginx");
+    await entry(page, "agent:claude").click();
+    await page.waitForTimeout(500);
+    await page.mouse.move(700, 870);
+    await page.screenshot({ path: `${out}/agents.png` });
+    await page.locator('.sidebar-section[data-section="hosts"] .section-toggle').click();
+    await page.locator('.sidebar-section[data-section="workspaces"] .section-toggle').click();
+    await page.waitForTimeout(300);
+    await page.mouse.move(700, 870);
+    await page.screenshot({ path: `${out}/collapsed.png` });
+    await page.context().close();
+  },
+
   async settings(browser) {
     const page = await newPage(browser);
     const [popup] = await Promise.all([page.waitForEvent("popup"), page.keyboard.press("Meta+,")]);
