@@ -226,6 +226,21 @@ html.vibrant #sidebar {
   stroke: var(--text);
 }
 
+/* A known agent's own logo, in its brand colour. Black marks take the text colour. */
+.agent-logo {
+  flex: none;
+  width: 15px;
+  height: 15px;
+}
+
+.agent-logo.mono {
+  fill: var(--muted);
+}
+
+.host.active .agent-logo.mono {
+  fill: var(--text);
+}
+
 .host-text {
   flex: 1;
   min-width: 0;

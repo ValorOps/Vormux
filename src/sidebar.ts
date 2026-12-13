@@ -4,6 +4,7 @@ import { settings } from "./settings";
 import { folderName, tildify, workspaceName } from "./paths";
 import { THIS_COMPUTER } from "./platform";
 import { invoke } from "@tauri-apps/api/core";
+import { AgentLogo, agentLogo } from "./agent-logos";
 import { Agent, AgentPrefs, KNOWN_AGENTS, agentById, agentKey, isAgentKey, listAgents, parsePrefs, programOf } from "./agents";
 
 export { folderName, tildify };
@@ -559,7 +560,10 @@ export class Sidebar {
 
     // Hosts get a status dot; local shells a folder; agents a prompt mark.
     let badge: Element;
-    if (badgeClass === "agent") {
+    const logo = target.kind === "agent" ? logoFor(target.agent) : undefined;
+    if (logo) {
+      badge = logoBadge(logo);
+    } else if (badgeClass === "agent") {
       badge = document.createElementNS("http://www.w3.org/2000/svg", "svg");
       badge.setAttribute("viewBox", "0 0 16 16");
       badge.setAttribute("class", "agent-icon");
@@ -739,3 +743,53 @@ export class Sidebar {
   }
 }
 
+
+/**
+ * An agent's own logo: by id for a found agent, else by the program its
+ * command starts, so your own "claude --model opus" row still shows Claude's.
+ */
+function logoFor(agent: Agent): AgentLogo | undefined {
+  const byId = agentLogo(agent.id);
+  if (byId) return byId;
+  const known = KNOWN_AGENTS.find((a) => a.command === programOf(agent.command));
+  return known ? agentLogo(known.id) : undefined;
+}
+
+let gradientSeq = 0;
+
+/** The logo as an inline SVG, in its brand colour (or the text colour). */
+function logoBadge(logo: AgentLogo): SVGSVGElement {
+  const NS = "http://www.w3.org/2000/svg";
+  const svg = document.createElementNS(NS, "svg");
+  svg.setAttribute("viewBox", logo.viewBox);
+  svg.setAttribute("class", "agent-logo");
+  svg.setAttribute("aria-hidden", "true");
+  const path = document.createElementNS(NS, "path");
+  path.setAttribute("d", logo.path);
+  if (logo.color === "gradient") {
+    // Antigravity's mark: a yellow, red, green and blue sweep.
+    const id = `agent-logo-grad-${++gradientSeq}`;
+    const defs = document.createElementNS(NS, "defs");
+    const grad = document.createElementNS(NS, "linearGradient");
+    grad.id = id;
+    grad.setAttribute("x1", "0");
+    grad.setAttribute("y1", "1");
+    grad.setAttribute("x2", "1");
+    grad.setAttribute("y2", "0");
+    for (const [offset, color] of [["0", "#00B95C"], ["0.35", "#FBBC04"], ["0.65", "#FC413D"], ["1", "#3186FF"]]) {
+      const stop = document.createElementNS(NS, "stop");
+      stop.setAttribute("offset", offset);
+      stop.setAttribute("stop-color", color);
+      grad.append(stop);
+    }
+    defs.append(grad);
+    svg.append(defs);
+    path.setAttribute("fill", `url(#${id})`);
+  } else if (logo.color) {
+    path.setAttribute("fill", logo.color);
+  } else {
+    svg.classList.add("mono");
+  }
+  svg.append(path);
+  return svg;
+}
