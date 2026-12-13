@@ -5,6 +5,11 @@
 #
 # Before tagging, set the same version in package.json,
 # src-tauri/Cargo.toml and src-tauri/tauri.conf.json.
+#
+# Updates: the builds are also signed with the updater key (repo secrets
+# TAURI_SIGNING_PRIVATE_KEY and TAURI_SIGNING_PRIVATE_KEY_PASSWORD), and the
+# release gets a latest.json. Installed copies of Vormux read latest.json from
+# the newest PUBLISHED release, so a draft reaches nobody until it's published.
 name: Release
 
 on:
@@ -27,12 +32,17 @@ jobs:
             args: ""
             bundles: |
               src-tauri/target/release/bundle/nsis/*.exe
+              src-tauri/target/release/bundle/nsis/*.exe.sig
               src-tauri/target/release/bundle/msi/*.msi
-          # One universal app for Apple silicon and Intel Macs.
+              src-tauri/target/release/bundle/msi/*.msi.sig
+          # One universal app for Apple silicon and Intel Macs. The .app is
+          # built too, for the updater's Vormux.app.tar.gz.
           - os: macos-latest
-            args: --target universal-apple-darwin --bundles dmg
+            args: --target universal-apple-darwin --bundles app,dmg
             bundles: |
               src-tauri/target/universal-apple-darwin/release/bundle/dmg/*.dmg
+              src-tauri/target/universal-apple-darwin/release/bundle/macos/*.app.tar.gz
+              src-tauri/target/universal-apple-darwin/release/bundle/macos/*.app.tar.gz.sig
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
@@ -66,10 +76,24 @@ jobs:
 
       - name: Build
         # Not code-signed yet. "-" signs the Mac app ad hoc, so macOS offers
-        # "Open Anyway" instead of calling the download damaged.
+        # "Open Anyway" instead of calling the download damaged. The updater
+        # key is separate from code signing: it signs the update files, and
+        # the app checks them against the public key in tauri.conf.json.
+        shell: bash
         env:
           APPLE_SIGNING_IDENTITY: "-"
-        run: npx tauri build ${{ matrix.args }}
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+        run: |
+          if [ -n "$TAURI_SIGNING_PRIVATE_KEY" ]; then
+            npx tauri build ${{ matrix.args }} --config '{"bundle":{"createUpdaterArtifacts":true}}'
+          elif [[ "$GITHUB_REF" == refs/tags/* ]]; then
+            echo "The updater key secrets aren't set, so this release couldn't update installed copies." >&2
+            exit 1
+          else
+            # A pull request from a fork gets no secrets: build without update files.
+            npx tauri build ${{ matrix.args }}
+          fi
 
       - uses: actions/upload-artifact@v4
         with:
@@ -88,6 +112,28 @@ jobs:
         with:
           path: bundles
           merge-multiple: true
+
+      - name: Write latest.json for the updater
+        run: |
+          base="https://github.com/${GITHUB_REPOSITORY}/releases/download/${GITHUB_REF_NAME}"
+          one() { find bundles -type f -name "$1" | head -n 1; }
+          mac=$(one '*.app.tar.gz'); exe=$(one '*-setup.exe'); msi=$(one '*.msi')
+          for f in "$mac" "$exe" "$msi"; do
+            test -n "$f" && test -f "$f.sig" || { echo "Missing an update file or its .sig" >&2; exit 1; }
+          done
+          entry() { jq -n --arg url "$base/$(basename "$1")" --rawfile sig "$1.sig" '{url: $url, signature: $sig}'; }
+          jq -n \
+            --arg version "${GITHUB_REF_NAME#v}" \
+            --arg date "$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
+            --rawfile notes "docs/releases/$GITHUB_REF_NAME.md" \
+            --argjson mac "$(entry "$mac")" \
+            --argjson exe "$(entry "$exe")" \
+            --argjson msi "$(entry "$msi")" \
+            '{version: $version, notes: $notes, pub_date: $date, platforms: {
+              "darwin-aarch64": $mac, "darwin-x86_64": $mac,
+              "windows-x86_64": $exe, "windows-x86_64-nsis": $exe, "windows-x86_64-msi": $msi
+            }}' > bundles/latest.json
+          jq '.platforms | map_values(.url)' bundles/latest.json
 
       - name: Create the draft release
         env:

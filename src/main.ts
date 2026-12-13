@@ -24,6 +24,7 @@ import { limits } from "./beat";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { FILE_MANAGER, INFO_LABEL, THIS_COMPUTER, isMac, isWindows } from "./platform";
 import { isAgentKey } from "./agents";
+import { watchForUpdates } from "./updates";
 
 const tilesEl = document.getElementById("tiles")!;
 const floatingLayer = document.getElementById("floating-panes")!;
@@ -1165,3 +1166,6 @@ invoke("pty_kill_all")
     restored = true;
     if (settings.reopenLast && rack.wasOpen) openRack();
   });
+
+// Offer new versions from GitHub Releases (Settings > About).
+watchForUpdates();

@@ -95,6 +95,8 @@ After pulling new changes, run `npm install` again in case a package was added.
 
 To publish a release: set the version in `package.json`, `src-tauri/Cargo.toml` and `src-tauri/tauri.conf.json`, add notes in `docs/releases/v<version>.md`, and push a `v<version>` tag. The Release workflow builds the Windows installers and a universal Mac `.dmg` and attaches them to a draft release, which goes public when you publish it on the Releases page.
 
+Updates: from 0.1.2 on, installed copies look for `latest.json` on the newest published release and offer to install it (Settings > About also has Check for Updates). The workflow signs the update files with the updater key in the repo secrets `TAURI_SIGNING_PRIVATE_KEY` and `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`, and writes `latest.json` into the draft. Keep a backup of that key: installed copies only accept updates signed with it, and its public half is in `src-tauri/tauri.conf.json`. A draft or prerelease reaches nobody, so an update goes out the moment the draft is published.
+
 ## Windows
 
 Vormux runs on Windows 10 and 11. Download the `.exe` installer (installs for your user, no admin needed) or the `.msi` from the [latest release](https://github.com/ValorOps/Vormux/releases/latest). Every push to `main` and every pull request also builds the installers on GitHub Actions: open the **Windows build** run on the [Actions tab](https://github.com/ValorOps/Vormux/actions/workflows/windows.yml) and download **Vormux-Windows-installers** under Artifacts. The installers aren't signed yet, so Windows SmartScreen warns the first time: choose **More info**, then **Run anyway**. Signing through the SignPath Foundation is in progress; see the [code signing policy](#code-signing-policy).

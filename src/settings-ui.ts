@@ -9,6 +9,8 @@ import { getVersion } from "@tauri-apps/api/app";
 import { ACCENTS, FONTS, Settings, activeTheme, setSetting, settings, settingsRefresh, shareSettings } from "./settings";
 import { ACTIONS, comboFor, comboLabel, comboOf, comboProblem, toolKeyLabel } from "./shortcuts";
 import { DEFAULT_FONT, OS_NAME, isMac, isWindows } from "./platform";
+import type { Update } from "@tauri-apps/plugin-updater";
+import { findUpdate, installUpdate } from "./updates";
 import { BUILT_IN, Theme, allThemes, importedThemes, parseThemeFile, saveImported } from "./themes";
 
 type Section = { id: string; title: string; build: (body: HTMLElement) => void };
@@ -465,6 +467,51 @@ export class SettingsPanel {
     this.body.querySelector<HTMLElement>(`.shortcut-key[data-action="${id}"]`)?.focus();
   }
 
+  /** About > Updates: check now, install, and the automatic check. */
+  private updates(): HTMLElement[] {
+    const state = document.createElement("small");
+    const label = document.createElement("span");
+    label.className = "settings-label";
+    label.textContent = "Updates";
+    label.append(state);
+    const act = document.createElement("button");
+    act.type = "button";
+    act.className = "settings-button";
+    act.textContent = "Check for Updates";
+    const r = document.createElement("div");
+    r.className = "settings-row";
+    r.append(label, act);
+    let found: Update | null = null;
+    const done = (text: string) => {
+      state.textContent = text;
+      act.disabled = false;
+    };
+    act.addEventListener("click", async () => {
+      act.disabled = true;
+      if (found) {
+        installUpdate(found, (t) => (state.textContent = t)).catch((err) => done(`The update didn't install: ${String(err)}`));
+        return;
+      }
+      state.textContent = "Checking…";
+      try {
+        found = await findUpdate();
+        if (!found) return done("Vormux is up to date.");
+        act.textContent = `Install ${found.version} and Restart`;
+        done(`Vormux ${found.version} is available. Restarting ends sessions that aren't kept running.`);
+      } catch (err) {
+        done(`Couldn't check: ${String(err)}`);
+      }
+    });
+    return [
+      r,
+      row(
+        "Check for updates automatically",
+        "Looks on GitHub for a new version and offers to install it. Nothing installs without a click.",
+        toggle(settings.checkUpdates, (v) => setSetting("checkUpdates", v)),
+      ),
+    ];
+  }
+
   private about(b: HTMLElement): void {
     const g = group(b, "Vormux");
     const what = document.createElement("p");
@@ -479,8 +526,8 @@ export class SettingsPanel {
       (v) => (version.textContent = v),
       () => (version.textContent = "dev"),
     );
+    g.append(row("Version", "", version), ...this.updates());
     g.append(
-      row("Version", "", version),
       row(
         "Report an Issue",
         "Opens a new issue on GitHub",

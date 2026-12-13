@@ -47,6 +47,9 @@ export interface Settings {
   /** Keep sessions running after quitting, in tmux on this Mac (RKTTY-11). */
   keepSessions: boolean;
   newShellIn: "home" | "current";
+  // About
+  /** Look for a new version on GitHub now and then, and offer to install it. */
+  checkUpdates: boolean;
   // Shortcuts
   /** Changed shortcuts: action id to combo ("" for none). See shortcuts.ts. */
   keys: Record<string, string>;
@@ -80,6 +83,7 @@ export const DEFAULTS: Settings = {
   reopenLast: true,
   keepSessions: true,
   newShellIn: "home",
+  checkUpdates: true,
   keys: {},
 };
 

@@ -286,6 +286,10 @@ pub fn run() {
     tauri::Builder::default()
         // Notifications for sessions that need you (RKTTY-33).
         .plugin(tauri_plugin_notification::init())
+        // Updates from GitHub Releases, checked against the public key in
+        // tauri.conf.json, and the restart that finishes installing one.
+        .plugin(tauri_plugin_updater::Builder::new().build())
+        .plugin(tauri_plugin_process::init())
         // Register app-wide state; any command can ask for it via State<PtyState>.
         .manage(PtyState::default())
         .manage(KeepAwake::default())
