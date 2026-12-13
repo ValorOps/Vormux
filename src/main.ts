@@ -23,6 +23,7 @@ import { receive, send } from "./settings-sync";
 import { limits } from "./beat";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { FILE_MANAGER, INFO_LABEL, THIS_COMPUTER, isMac, isWindows } from "./platform";
+import { isAgentKey } from "./agents";
 
 const tilesEl = document.getElementById("tiles")!;
 const floatingLayer = document.getElementById("floating-panes")!;
@@ -142,7 +143,9 @@ onNoteChange((id) => {
 
 /** The folder a local workspace's shell is in (or was last in); "" for hosts. */
 function folderOf(ws: Workspace): string {
-  if (ws.main.target.kind !== "local") return "";
+  const kind = ws.main.target.kind;
+  if (kind === "host") return "";
+  if (kind === "agent") return ws.main.commands.cwd || sidebar.agentFolder(ws.key) || "";
   return ws.main.commands.cwd || sidebar.folderOf(ws.key) || "";
 }
 
@@ -162,7 +165,7 @@ function folderInfo(dir: string): void {
 /** Get Info: Finder's window for a local folder, a small card for a host. */
 function workspaceInfo(ws: Workspace, anchor: HTMLElement): void {
   const target = ws.main.target;
-  if (target.kind === "local") {
+  if (target.kind !== "host") {
     const dir = folderOf(ws);
     if (dir) folderInfo(dir);
     return;
@@ -219,10 +222,16 @@ function getWorkspace(target: Target): Workspace {
   let ws = workspaces.get(key);
   if (!ws) {
     // A saved local workspace starts its shell back in its folder.
-    const cwd = target.kind === "local" ? sidebar.folderOf(key) : undefined;
+    const cwd = target.kind === "local" ? sidebar.folderOf(key) : target.kind === "agent" ? agentFolder(key) : undefined;
     ws = {
       key,
-      main: new Session(target, parking, events, { cwd, persist: true }),
+      main: new Session(target, parking, events, {
+        cwd,
+        persist: true,
+        // An agent runs in its own shell. Off Windows the shell hands over to
+        // it (exec), so quitting the agent ends the session like closing it.
+        command: target.kind === "agent" ? (isWindows ? target.agent.command : `exec ${target.agent.command}`) : undefined,
+      }),
       drawers: {},
       open: { bottom: false, right: false },
       laidOut: false,
@@ -234,6 +243,16 @@ function getWorkspace(target: Target): Workspace {
     ws.main.target = target;
   }
   return ws;
+}
+
+/**
+ * The folder an agent starts in: the folder of the local workspace you're
+ * in (so it works on that project), else where it was last, else home.
+ */
+function agentFolder(key: string): string | undefined {
+  const from = current?.main;
+  if (from && from.target.kind === "local") return from.commands.cwd || sidebar.folderOf(from.key) || undefined;
+  return sidebar.agentFolder(key);
 }
 
 type Where = "here" | SplitDir | "float";
@@ -436,7 +455,7 @@ function entryMenu(target: Target, x: number, y: number): void {
     { label: "Open in Floating Pane", action: () => open(target, "float") },
   ];
   if (ws?.pane) items.push("-", { label: "Close Pane", action: () => closePane(ws.pane!), disabled: !ws.pane.floating && tiles.panes().length === 1 });
-  if (ws || target.kind === "host") items.push("-");
+  if (ws || target.kind !== "local") items.push("-");
   if (ws) items.push({ label: "End Session", action: () => close(key) });
   if (key.startsWith("local-")) {
     items.push({
@@ -448,8 +467,20 @@ function entryMenu(target: Target, x: number, y: number): void {
     });
   }
   if (target.kind === "host") items.push({ label: "Edit Host…", action: () => sidebar.editHost(target.host.id) });
+  if (target.kind === "agent") {
+    const a = target.agent;
+    if (a.custom) {
+      items.push(
+        { label: "Edit Agent…", action: () => sidebar.editAgent(a.id) },
+        { label: "Remove from Sidebar", action: () => (close(key), sidebar.removeAgent(a.id)) },
+      );
+    } else {
+      items.push({ label: "Hide from Sidebar", action: () => (close(key), sidebar.hideAgent(a.id)) });
+    }
+  }
   items.push("-", { label: noteFor(key) ? "Edit Note…" : "Add Note…", action: () => openNote(key, { x, y }) });
-  const dir = target.kind === "local" ? (ws ? folderOf(ws) : sidebar.folderOf(key)) : "";
+  const dir =
+    target.kind === "local" ? (ws ? folderOf(ws) : sidebar.folderOf(key)) : target.kind === "agent" ? (ws ? folderOf(ws) : sidebar.agentFolder(key) ?? "") : "";
   if (dir) {
     items.push("-", { label: `Show in ${FILE_MANAGER}`, action: () => revealFolder(dir) }, { label: INFO_LABEL, action: () => folderInfo(dir) });
   }
@@ -555,7 +586,7 @@ function toggleScratch(): void {
   if (scratch) return hideFloat();
   const from = focused?.visible ? focused : current?.main;
   // Only a local shell's folder means anything on this Mac.
-  const cwd = from && from.target.kind === "local" ? from.commands.cwd : "";
+  const cwd = from && from.target.kind !== "host" ? from.commands.cwd : "";
   scratch = new Session({ kind: "local" }, floatBody, events, {
     key: "scratch",
     owner: current?.key ?? "local",
@@ -772,6 +803,11 @@ function paletteCommands(): Command[] {
     const [name, addr] = sidebar.localText(id);
     out.push({ group: "Workspace", title: name, detail: noted(id, addr), run: () => open(target) });
   }
+  for (const a of sidebar.agents()) {
+    const target: Target = { kind: "agent", agent: a };
+    const [name, addr] = sidebar.agentText(a);
+    out.push({ group: "Agent", title: name, detail: noted(keyFor(target), addr), run: () => open(target) });
+  }
   for (const h of sidebar.getHosts()) {
     out.push({ group: "Host", title: h.name, detail: noted(h.id, hostLabel(h)), run: () => open({ kind: "host", host: h }) });
   }
@@ -783,6 +819,7 @@ function paletteCommands(): Command[] {
   out.push(
     { group: "Action", title: "New local shell", run: () => newLocal() },
     { group: "Action", title: "Add host…", run: click("add-host") },
+    { group: "Action", title: "Add agent…", run: click("add-agent") },
     { group: "Action", title: "Import hosts from ~/.ssh/config…", run: click("import-hosts") },
     { group: "Action", title: "Edit tools…", run: click("tools-btn") },
     { group: "Action", title: "Keep Awake: next mode", run: click("awake-btn") },
@@ -852,7 +889,8 @@ onSettingsChange(refreshShellName);
 function titleOf(s: Session): [string, string] {
   const c = s.commands;
   const idle = s.target.kind === "local" ? shellName : s.name;
-  const name = s.running && c.phase === "running" && c.command ? c.command : idle;
+  // An agent's pane is named after the agent, not "exec claude".
+  const name = s.target.kind === "agent" ? s.name : s.running && c.phase === "running" && c.command ? c.command : idle;
   const where = s.target.kind === "host" ? hostLabel(s.target.host) : c.cwd ? tildify(c.cwd) : "";
   return [name, where];
 }
@@ -860,13 +898,13 @@ function titleOf(s: Session): [string, string] {
 function paintTitles(): void {
   for (const ws of workspaces.values()) {
     const s = ws.main;
-    if (s.target.kind === "local" && s.commands.cwd) sidebar.setFolder(ws.key, s.commands.cwd);
+    if (s.target.kind !== "host" && s.commands.cwd) sidebar.setFolder(ws.key, s.commands.cwd);
   }
   if (rack.isOpen) for (const ws of workspaces.values()) rack.setTitle(ws.key, ...titleOf(ws.main));
   for (const p of allPanes()) {
     const s = p.ws?.main;
     if (!s) continue;
-    const local = s.target.kind === "local";
+    const local = s.target.kind !== "host";
     p.setTitle(...titleOf(s));
     p.setNote(noteSummary(p.ws!.key), noteFor(p.ws!.key), noteColor(p.ws!.key));
     p.el.classList.toggle("remote", !local);
@@ -930,6 +968,7 @@ function saveState(): void {
 /** The sidebar entry a saved key names, if it still exists. */
 function targetFor(key: string): Target | null {
   if (key.startsWith("local")) return sidebar.localTarget(key);
+  if (isAgentKey(key)) return sidebar.agentTarget(key);
   const host = sidebar.getHosts().find((h) => h.id === key);
   return host ? { kind: "host", host } : null;
 }
@@ -1066,7 +1105,7 @@ const sidebar = new Sidebar({
     status.setHosts(hosts);
     // A deleted host takes its session with it.
     const ids = new Set(hosts.map((h) => h.id));
-    for (const key of [...workspaces.keys()]) if (!key.startsWith("local") && !ids.has(key)) close(key);
+    for (const key of [...workspaces.keys()]) if (!key.startsWith("local") && !isAgentKey(key) && !ids.has(key)) close(key);
   },
 });
 // Hosts that need you float up, and notify when Vormux is in the background.

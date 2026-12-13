@@ -3,6 +3,8 @@ import { Beat } from "./beat";
 import { settings } from "./settings";
 import { folderName, tildify, workspaceName } from "./paths";
 import { THIS_COMPUTER } from "./platform";
+import { invoke } from "@tauri-apps/api/core";
+import { Agent, AgentPrefs, KNOWN_AGENTS, agentById, agentKey, isAgentKey, listAgents, parsePrefs, programOf } from "./agents";
 
 export { folderName, tildify };
 import { noteFor, noteSummary, setNote, tintNote } from "./notes";
@@ -11,7 +13,9 @@ import { noteFor, noteSummary, setNote, tintNote } from "./notes";
 export type Target =
   /** The local shell. `id` names extra local sessions ("local-2"...); none means the first. */
   | { kind: "local"; id?: string; name?: string }
-  | { kind: "host"; host: Host };
+  | { kind: "host"; host: Host }
+  /** An AI coding agent, run in a local shell (src/agents.ts). */
+  | { kind: "agent"; agent: Agent };
 
 export interface SidebarOptions {
   /** Called when the user clicks an entry. */
@@ -39,6 +43,12 @@ interface Glow {
 const LOCAL_ID = "local";
 /** localStorage key for the saved local workspaces. */
 const WORKSPACES_KEY = "vormux.workspaces";
+
+/** localStorage keys: your own and hidden agents, and the folder each agent was last in. */
+const AGENTS_KEY = "vormux.agents";
+const AGENT_FOLDERS_KEY = "vormux.agentFolders";
+/** localStorage key for the collapsed sidebar sections. */
+const COLLAPSED_KEY = "vormux.sidebar.collapsed";
 
 interface SavedWorkspace {
   id: string;
@@ -69,6 +79,17 @@ export class Sidebar {
   private workspaceList = document.getElementById("workspace-list") as HTMLUListElement;
   /** Saved remote hosts. */
   private list = document.getElementById("host-list") as HTMLUListElement;
+  /** AI coding agents (src/agents.ts). */
+  private agentList = document.getElementById("agent-list") as HTMLUListElement;
+  private agentPrefs: AgentPrefs = parsePrefs(localStorage.getItem(AGENTS_KEY));
+  /** Agent commands found on this computer; null until the first look is back. */
+  private foundAgents: string[] | null = null;
+  /** The folder each agent's shell is in, or was last in, by agent key. */
+  private agentFolders = new Map<string, string>();
+  private agentDialog = document.getElementById("agent-dialog") as HTMLDialogElement;
+  private agentForm = document.getElementById("agent-form") as HTMLFormElement;
+  /** Your own agent being edited; null when adding one. */
+  private editingAgent: Agent | null = null;
   private dialog = document.getElementById("host-dialog") as HTMLDialogElement;
   private form = document.getElementById("host-form") as HTMLFormElement;
   private formTitle = document.getElementById("host-form-title")!;
@@ -77,6 +98,24 @@ export class Sidebar {
 
   constructor(private opts: SidebarOptions) {
     this.loadWorkspaces();
+    this.setUpSections();
+    try {
+      const saved = JSON.parse(localStorage.getItem(AGENT_FOLDERS_KEY) ?? "{}") as Record<string, string>;
+      for (const [k, v] of Object.entries(saved)) if (typeof v === "string" && v) this.agentFolders.set(k, v);
+    } catch {
+      // Damaged: agents start in the current folder or home.
+    }
+    document.getElementById("add-agent")!.addEventListener("click", () => this.openAgentForm(null));
+    document.getElementById("agent-cancel")!.addEventListener("click", () => this.agentDialog.close());
+    this.agentForm.addEventListener("submit", (e) => {
+      e.preventDefault();
+      this.submitAgentForm();
+    });
+    document.getElementById("agent-delete")!.addEventListener("click", () => {
+      if (this.editingAgent) this.removeAgent(this.editingAgent.id);
+      this.agentDialog.close();
+    });
+    void this.findAgents();
     document.getElementById("add-host")!.addEventListener("click", () => this.openForm(null));
     document.getElementById("new-local")!.addEventListener("click", () => this.opts.onNewLocal?.());
     document.getElementById("host-cancel")!.addEventListener("click", () => this.dialog.close());
@@ -101,6 +140,169 @@ export class Sidebar {
 
   getHosts(): Host[] {
     return this.hosts;
+  }
+
+  // ---- collapsible sections ----
+
+  /** Each section header collapses its list; which ones are collapsed is saved. */
+  private setUpSections(): void {
+    let collapsed: string[] = [];
+    try {
+      collapsed = JSON.parse(localStorage.getItem(COLLAPSED_KEY) ?? "[]") as string[];
+    } catch {
+      // Damaged: everything open.
+    }
+    for (const section of document.querySelectorAll<HTMLElement>(".sidebar-section")) {
+      const btn = section.querySelector<HTMLButtonElement>(".section-toggle")!;
+      this.paintSection(section, Array.isArray(collapsed) && collapsed.includes(section.dataset.section!));
+      btn.addEventListener("click", () => {
+        this.paintSection(section, !section.classList.contains("collapsed"));
+        const now = [...document.querySelectorAll<HTMLElement>(".sidebar-section.collapsed")].map((x) => x.dataset.section!);
+        localStorage.setItem(COLLAPSED_KEY, JSON.stringify(now));
+      });
+    }
+  }
+
+  private paintSection(section: HTMLElement, collapsed: boolean): void {
+    const btn = section.querySelector<HTMLButtonElement>(".section-toggle")!;
+    const name = btn.querySelector("span")!.textContent;
+    section.classList.toggle("collapsed", collapsed);
+    btn.setAttribute("aria-expanded", String(!collapsed));
+    btn.title = `${collapsed ? "Expand" : "Collapse"} ${name}`;
+    this.paintCount(section);
+  }
+
+  /** A collapsed section says how many entries it holds. */
+  private paintCount(section: HTMLElement): void {
+    const n = section.querySelectorAll(".entry-list > .host").length;
+    section.querySelector(".section-count")!.textContent = section.classList.contains("collapsed") && n ? `(${n})` : "";
+  }
+
+  isCollapsed(section: "workspaces" | "agents" | "hosts"): boolean {
+    return !!document.querySelector(`.sidebar-section.collapsed[data-section="${section}"]`);
+  }
+
+  // ---- agents ----
+
+  /**
+   * Look for the known agent commands on this computer (agents_find, which
+   * only checks for files). Runs at launch and when you open the + dialog,
+   * so an agent installed since shows up.
+   */
+  async findAgents(): Promise<void> {
+    try {
+      this.foundAgents = await invoke<string[]>("agents_find", { names: KNOWN_AGENTS.map((a) => a.command) });
+    } catch (err) {
+      console.error("agents_find", err);
+      this.foundAgents ??= [];
+    }
+    this.render();
+  }
+
+  /** The agents listed in the sidebar. */
+  agents(): Agent[] {
+    return listAgents(this.foundAgents ?? [], this.agentPrefs);
+  }
+
+  /** The target for an agent key ("agent:claude"), listed or not (for restoring). */
+  agentTarget(key: string): Target | null {
+    if (!isAgentKey(key)) return null;
+    const agent = agentById(key.slice("agent:".length), this.agentPrefs);
+    return agent ? { kind: "agent", agent } : null;
+  }
+
+  /** Name and second line of an agent's entry: the folder it runs in, or its command. */
+  agentText(agent: Agent): [string, string] {
+    const path = this.agentFolders.get(agentKey(agent.id));
+    return [agent.name, path ? tildify(path) : programOf(agent.command)];
+  }
+
+  /** The folder an agent was last in, if known. */
+  agentFolder(key: string): string | undefined {
+    return this.agentFolders.get(key);
+  }
+
+  /** Take an agent found on this computer off the list (+ can bring it back). */
+  hideAgent(id: string): void {
+    if (!this.agentPrefs.hidden.includes(id)) this.agentPrefs.hidden.push(id);
+    this.saveAgentPrefs();
+  }
+
+  /** Delete one of your own agents. */
+  removeAgent(id: string): void {
+    setNote(agentKey(id), "");
+    this.agentPrefs.custom = this.agentPrefs.custom.filter((a) => a.id !== id);
+    this.saveAgentPrefs();
+  }
+
+  editAgent(id: string): void {
+    const a = this.agentPrefs.custom.find((x) => x.id === id);
+    if (a) this.openAgentForm(a);
+  }
+
+  private saveAgentPrefs(): void {
+    localStorage.setItem(AGENTS_KEY, JSON.stringify(this.agentPrefs));
+    this.render();
+  }
+
+  private agentField(name: string): HTMLInputElement {
+    return this.agentForm.elements.namedItem(name) as HTMLInputElement;
+  }
+
+  private openAgentForm(agent: Agent | null): void {
+    this.editingAgent = agent;
+    document.getElementById("agent-form-title")!.textContent = agent ? "Edit agent" : "Add agent";
+    this.agentField("name").value = agent?.name ?? "";
+    this.agentField("command").value = agent?.command ?? "";
+    document.getElementById("agent-form-error")!.hidden = true;
+    (document.getElementById("agent-delete") as HTMLButtonElement).hidden = !agent;
+    this.paintHiddenAgents();
+    this.agentDialog.showModal();
+    this.agentField(agent ? "command" : "name").focus();
+    // Look again, in case an agent was installed since launch.
+    if (!agent) void this.findAgents().then(() => this.paintHiddenAgents());
+  }
+
+  /** In the + dialog: the found agents you hid, with a way to list them again. */
+  private paintHiddenAgents(): void {
+    const el = document.getElementById("agent-hidden")!;
+    const found = new Set(this.foundAgents ?? []);
+    const hidden = KNOWN_AGENTS.filter((a) => this.agentPrefs.hidden.includes(a.id) && found.has(a.command));
+    el.hidden = hidden.length === 0;
+    el.replaceChildren();
+    if (!hidden.length) return;
+    const show = document.createElement("button");
+    show.type = "button";
+    show.className = "link-btn";
+    show.textContent = "Show them again";
+    show.addEventListener("click", () => {
+      this.agentPrefs.hidden = [];
+      this.saveAgentPrefs();
+      this.paintHiddenAgents();
+    });
+    el.append(`Hidden: ${hidden.map((a) => a.name).join(", ")}. `, show);
+  }
+
+  private submitAgentForm(): void {
+    const command = this.agentField("command").value.trim();
+    const name = this.agentField("name").value.trim() || programOf(command) || "Agent";
+    const error = document.getElementById("agent-form-error")!;
+    if (!command) {
+      error.textContent = "Enter the command that starts the agent.";
+      error.hidden = false;
+      return;
+    }
+    if (/[\r\n]/.test(command)) {
+      error.textContent = "The command must be one line.";
+      error.hidden = false;
+      return;
+    }
+    const editing = this.editingAgent;
+    this.agentPrefs.custom = editing
+      ? this.agentPrefs.custom.map((a) => (a.id === editing.id ? { ...a, name, command } : a))
+      : [...this.agentPrefs.custom, { id: crypto.randomUUID(), name, command, custom: true }];
+    this.saveAgentPrefs();
+    this.agentDialog.close();
   }
 
   /** Add hosts (from the ssh config import). False if saving failed. */
@@ -221,6 +423,7 @@ export class Sidebar {
    * ("vormux"), with the path below (~/code/vormux).
    */
   setFolder(id: string, path: string): void {
+    if (isAgentKey(id)) return this.setAgentFolder(id, path);
     if ((this.folders.get(id) ?? "") === path) return;
     if (path) this.folders.set(id, path);
     else this.folders.delete(id);
@@ -229,6 +432,19 @@ export class Sidebar {
     if (!li) return;
     const [name, addr] = this.localText(id);
     li.querySelector(".host-name")!.textContent = name;
+    li.querySelector(".host-addr")!.textContent = addr;
+    li.dataset.addr = addr;
+    this.paintGlow(li);
+  }
+
+  /** An agent's shell moved to another folder: show it on the second line. */
+  private setAgentFolder(key: string, path: string): void {
+    if (!path || this.agentFolders.get(key) === path) return;
+    this.agentFolders.set(key, path);
+    localStorage.setItem(AGENT_FOLDERS_KEY, JSON.stringify(Object.fromEntries(this.agentFolders)));
+    const li = this.entryFor(key);
+    if (!li) return;
+    const addr = tildify(path);
     li.querySelector(".host-addr")!.textContent = addr;
     li.dataset.addr = addr;
     this.paintGlow(li);
@@ -251,7 +467,10 @@ export class Sidebar {
   /** The name shown for an entry ("vormux", "web-01"). */
   labelOf(id: string): string {
     const h = this.hosts.find((x) => x.id === id);
-    return h ? h.name : this.localText(id)[0];
+    if (h) return h.name;
+    const agent = this.agentTarget(id);
+    if (agent?.kind === "agent") return agent.agent.name;
+    return this.localText(id)[0];
   }
 
   /** Name and second line of a local shell's entry. */
@@ -285,12 +504,23 @@ export class Sidebar {
 
   private render(): void {
     this.workspaceList.replaceChildren();
+    this.agentList.replaceChildren();
     this.list.replaceChildren();
     const locals = [{ id: LOCAL_ID, name: "Local shell" }, ...this.extraLocals];
     for (const l of locals) {
       const [name, addr] = this.localText(l.id);
       const target: Target = l.id === LOCAL_ID ? { kind: "local" } : { kind: "local", id: l.id, name: l.name };
       this.workspaceList.append(this.entry(l.id, name, addr, "local", target));
+    }
+    for (const agent of this.agents()) {
+      const [name, addr] = this.agentText(agent);
+      this.agentList.append(this.entry(agentKey(agent.id), name, addr, "agent", { kind: "agent", agent }));
+    }
+    if (this.foundAgents && this.agentList.children.length === 0) {
+      const empty = document.createElement("li");
+      empty.className = "sidebar-empty";
+      empty.textContent = "No AI agents found on this computer. Add one with +.";
+      this.agentList.append(empty);
     }
     for (const h of this.hosts) {
       const li = this.entry(h.id, h.name, hostLabel(h), "", { kind: "host", host: h });
@@ -311,6 +541,7 @@ export class Sidebar {
       empty.textContent = "No saved hosts yet. Add one with +, or import your ssh config.";
       this.list.append(empty);
     }
+    for (const section of document.querySelectorAll<HTMLElement>(".sidebar-section")) this.paintCount(section);
     this.opts.onRender?.();
   }
 
@@ -326,9 +557,15 @@ export class Sidebar {
     li.dataset.id = id;
     li.classList.toggle("active", id === this.activeId);
 
-    // Hosts get a status dot; local shells a folder.
+    // Hosts get a status dot; local shells a folder; agents a prompt mark.
     let badge: Element;
-    if (badgeClass === "local") {
+    if (badgeClass === "agent") {
+      badge = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+      badge.setAttribute("viewBox", "0 0 16 16");
+      badge.setAttribute("class", "agent-icon");
+      badge.setAttribute("aria-hidden", "true");
+      badge.innerHTML = '<path d="M2.5 4.5 6 8l-3.5 3.5M7.5 12h3" /><path d="M12 2.25v3.5M10.25 4h3.5" />';
+    } else if (badgeClass === "local") {
       badge = document.createElementNS("http://www.w3.org/2000/svg", "svg");
       badge.setAttribute("viewBox", "0 0 16 16");
       badge.setAttribute("class", "folder-icon");

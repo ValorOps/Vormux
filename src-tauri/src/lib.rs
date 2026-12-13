@@ -1,3 +1,4 @@
+mod agents;
 mod hosts;
 mod keep_awake;
 mod migrate;
@@ -162,6 +163,16 @@ async fn host_probe(host: String, port: u16) -> Result<probe::ProbeResult, Strin
         .map_err(|e| e.to_string())
 }
 
+/// Which AI coding agent commands (claude, codex...) are installed, for the
+/// sidebar's Agents section. Blocking (it asks the login shell for its PATH),
+/// so it runs off the main thread.
+#[tauri::command]
+async fn agents_find(names: Vec<String>) -> Result<Vec<String>, String> {
+    tauri::async_runtime::spawn_blocking(move || agents::find(&names))
+        .await
+        .map_err(|e| e.to_string())
+}
+
 /// Aliases from ~/.ssh/config for the import dialog (RKTTY-44).
 #[tauri::command]
 async fn ssh_config_hosts() -> Result<Vec<ssh_config::SshConfigHost>, String> {
@@ -299,6 +310,7 @@ pub fn run() {
             hosts_save,
             host_probe,
             ssh_config_hosts,
+            agents_find,
             keep_awake,
             shell_name,
             local_shells,
