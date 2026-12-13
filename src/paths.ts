@@ -32,3 +32,8 @@ export function folderName(path: string): string {
   if (/^[A-Za-z]:[\\/]?$/.test(path)) return path.slice(0, 2) + "\\";
   return parts.length ? parts[parts.length - 1] : "/";
 }
+
+/** A local workspace's name: "Home" in the home folder, else the folder's name. */
+export function workspaceName(path: string): string {
+  return tildify(path) === "~" ? "Home" : folderName(path);
+}

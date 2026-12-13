@@ -1,7 +1,7 @@
 import { DrawerSpec, Host, Layout, hostLabel, loadHosts, saveHosts } from "./hosts";
 import { Beat } from "./beat";
 import { settings } from "./settings";
-import { folderName, tildify } from "./paths";
+import { folderName, tildify, workspaceName } from "./paths";
 import { THIS_COMPUTER } from "./platform";
 
 export { folderName, tildify };
@@ -257,9 +257,11 @@ export class Sidebar {
   /** Name and second line of a local shell's entry. */
   localText(id: string): [string, string] {
     const path = this.folders.get(id);
-    const fallback = this.extraLocals.find((l) => l.id === id)?.name ?? "Local shell";
+    // The first shell starts in the home folder, so it is "Home" until it
+    // reports a folder; numbered ones keep "Local shell 2" until then.
+    const fallback = this.extraLocals.find((l) => l.id === id)?.name ?? "Home";
     if (!path) return [fallback, THIS_COMPUTER];
-    return [folderName(path), tildify(path)];
+    return [workspaceName(path), tildify(path)];
   }
 
   /** Classes and tooltip for an entry's glow, from `glows`. */

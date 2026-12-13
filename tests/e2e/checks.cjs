@@ -327,15 +327,24 @@ module.exports["workspaces are named after their folder, apart from remote hosts
   assert.equal(await page.locator('#workspace-list .host[data-id="local"]').count(), 1);
   assert.equal(await page.locator('#host-list .host[data-id="h1"]').count(), 1);
   assert.equal(await page.locator("#host-list .host[data-id^=local]").count(), 0);
-  // Idle: the shell's name and folder, and the entry is named after the folder.
+  // Idle: the shell's name and folder, and the entry is named after the
+  // folder ("Home" in the home folder).
   const title = page.locator(".pane-view.focused .pane-name");
-  await page.waitForFunction(() => document.querySelector('.host[data-id="local"] .host-name').textContent === "alex");
+  await page.waitForFunction(() => document.querySelector('.host[data-id="local"] .host-name').textContent === "Home");
+  // ("Home" is also the name before the shell reports its folder, so wait for that.)
+  await page.waitForFunction(() => document.querySelector(".pane-view.focused .pane-detail").textContent === "~");
+  assert.equal(await entry(page, "local").locator(".host-addr").textContent(), "~");
   assert.equal(await title.textContent(), "zsh");
-  assert.equal(await page.locator(".pane-view.focused .pane-detail").textContent(), "~");
   await enter(page, "cd /Users/alex/code/vormux");
   await page.waitForFunction(() => document.querySelector('.host[data-id="local"] .host-name').textContent === "vormux");
   assert.equal(await entry(page, "local").locator(".host-addr").textContent(), "~/code/vormux");
   await page.waitForFunction(() => document.querySelector(".pane-view.focused .pane-detail").textContent === "~/code/vormux");
+  // Back home, it is "Home" again.
+  await enter(page, "cd /Users/alex");
+  await page.waitForFunction(() => document.querySelector('.host[data-id="local"] .host-name').textContent === "Home");
+  assert.equal(await entry(page, "local").locator(".host-addr").textContent(), "~");
+  await enter(page, "cd /Users/alex/code/vormux");
+  await page.waitForFunction(() => document.querySelector('.host[data-id="local"] .host-name').textContent === "vormux");
   // Running: the command line.
   await enter(page, "sleep 5");
   await page.waitForFunction(() => document.querySelector(".pane-view.focused .pane-name").textContent === "sleep 5");
