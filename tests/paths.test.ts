@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { folderName, parseOsc7, tildify } from "../src/paths.ts";
+import { folderName, parseOsc7, tildify, workspaceName } from "../src/paths.ts";
 
 test("OSC 7 from zsh and bash", () => {
   assert.equal(parseOsc7("file://mac.local/Users/dana/src/vormux"), "/Users/dana/src/vormux");
@@ -30,4 +30,13 @@ test("folder names", () => {
   assert.equal(folderName("/"), "/");
   assert.equal(folderName("C:\\Users\\dana\\Projects"), "Projects");
   assert.equal(folderName("C:\\"), "C:\\");
+});
+
+test("workspaces in the home folder are called Home", () => {
+  assert.equal(workspaceName("/Users/dana"), "Home");
+  assert.equal(workspaceName("/home/dana"), "Home");
+  assert.equal(workspaceName("C:\\Users\\dana"), "Home");
+  assert.equal(workspaceName("/Users/dana/src/vormux"), "vormux");
+  assert.equal(workspaceName("/Users"), "Users");
+  assert.equal(workspaceName("/"), "/");
 });
