@@ -127,11 +127,18 @@ export class Session {
         return true;
       });
     }
-    // FitAddon computes rows/cols from the element's pixel size.
+    // FitAddon computes rows/cols from the pixel size of the xterm element's
+    // parent. It reads that parent's CSS height, which for a border-box
+    // element with padding (like .term) includes the padding, so it counted
+    // ~10px that the terminal can't use and the last row was cut off at the
+    // bottom. Opening xterm inside a padding-free host fixes the math.
     this.term.loadAddon(this.fit);
     this.term.loadAddon(this.search);
     this.term.loadAddon(this.serializer);
-    this.term.open(this.el);
+    const host = document.createElement("div");
+    host.className = "term-host";
+    this.el.append(host);
+    this.term.open(host);
     this.term.textarea?.addEventListener("focus", () => this.events.onFocus?.(this));
 
     // Command start/finish markers from the shell integration (RKTTY-23).
