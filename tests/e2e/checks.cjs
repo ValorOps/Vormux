@@ -16,6 +16,38 @@ const entry = (page, id) => page.locator(`.host[data-id="${id}"]`);
 const screen = (page) => page.locator(".term:not([hidden]) .xterm-rows").innerText();
 
 module.exports = {
+  async "the last terminal row is never cut off at the bottom"(page) {
+    // The grid xterm draws must fit inside each terminal's padded area, at
+    // any window size, in a single pane and in splits.
+    const overflow = () =>
+      page.$$eval(".term:not([hidden])", (terms) =>
+        terms.map((t) => {
+          const cs = getComputedStyle(t);
+          const box = t.getBoundingClientRect();
+          const grid = t.querySelector(".xterm-screen").getBoundingClientRect();
+          return {
+            bottom: grid.bottom - (box.bottom - parseFloat(cs.paddingBottom)),
+            right: grid.right - (box.right - parseFloat(cs.paddingRight)),
+          };
+        }),
+      );
+    const sizes = [];
+    for (let h = 600; h <= 660; h += 3) sizes.push(h);
+    const sweep = async (label) => {
+      for (const height of sizes) {
+        await page.setViewportSize({ width: 1000, height });
+        await page.waitForTimeout(60);
+        for (const o of await overflow()) {
+          assert.ok(o.bottom <= 0.5, `${label} at ${height}px tall: last row sticks out ${o.bottom.toFixed(1)}px`);
+          assert.ok(o.right <= 0.5, `${label} at ${height}px tall: last column sticks out ${o.right.toFixed(1)}px`);
+        }
+      }
+    };
+    await sweep("single pane");
+    await page.keyboard.press("Meta+Shift+KeyD");
+    await page.waitForFunction(() => document.querySelectorAll("#tiles .pane-view").length === 2);
+    await sweep("split below");
+  },
   async "local shell starts and runs a command"(page) {
     await enter(page, "echo hello");
     await page.waitForFunction(() => document.querySelector(".term:not([hidden]) .xterm-rows").innerText.includes("hello"));
