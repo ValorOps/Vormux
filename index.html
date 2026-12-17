@@ -186,6 +186,21 @@
       </form>
     </dialog>
 
+    <dialog id="trust-dialog">
+      <form method="dialog">
+        <h2>Run this project's task?</h2>
+        <code id="trust-command" class="trust-command"></code>
+        <p id="trust-where" class="hint"></p>
+        <p class="hint">Tasks come from files in the project, so they can run anything. Only trust folders whose files you know, like your own repos.</p>
+        <div class="actions">
+          <button type="button" id="trust-cancel">Cancel</button>
+          <span class="spacer"></span>
+          <button type="button" id="trust-once">Run once</button>
+          <button type="button" id="trust-always" class="primary">Trust folder &amp; run</button>
+        </div>
+      </form>
+    </dialog>
+
     <dialog id="tools-dialog">
       <form id="tools-form" method="dialog">
         <h2>Tools</h2>

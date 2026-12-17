@@ -23,7 +23,7 @@
 - **Panes, drawers and floats.** Split right or down, float a pane, and give each host its own bottom and right drawers (say, `journalctl -f` and `htop`).
 - **Rack view.** Every open session as a live, glowing tile on a board you can pan and zoom.
 - **Sessions that survive quitting.** With tmux on your Mac, shells and SSH connections carry on after you quit and are picked up when you reopen. Scrollback comes back even after a reboot.
-- **Command palette (⌘K), sticky notes with colors, remappable shortcuts.**
+- **Command palette (⌘K), sticky notes with colors, remappable shortcuts.** The palette also runs your project's mise tasks, just recipes, make targets and npm scripts in a new pane, and title bars show the tool versions mise sets up.
 - **21 themes**, light and dark following macOS, plus iTerm2 and Ghostty theme import.
 - **Nothing installed on remote hosts.** Vormux uses your system `ssh` and your `~/.ssh/config`, stores no passwords or keys, and leaves no files behind on the hosts you connect to.
 
@@ -183,6 +183,16 @@ The **scratch shell** (⌘J) is a throwaway local shell in a float, opened in th
 ## Command palette
 
 **⌘K** opens the command palette: type a few letters to jump to a host or workspace, switch theme, open a Settings page, or run any action (splits, drawers, tools, Keep Awake). Arrow keys and Return pick; Esc closes.
+
+### Project tasks
+
+In a local pane inside a project, ⌘K also lists the project's tasks: [mise](https://mise.jdx.dev) tasks, `justfile` recipes, `Makefile` targets and `package.json` scripts (run with npm, pnpm, yarn or bun, whichever lockfile the project has). Pick one and it runs in a new pane split off the current one, in the project's folder. The project is the nearest folder, going up from the pane's, with one of those files or a `.git` folder (never your home folder).
+
+Task files come with whatever you clone, so the first task from a folder asks first: **Run once**, or **Trust folder & run** to stop asking for that folder. mise keeps its own trust list too: a `mise.toml` that mise hasn't trusted yet still lists its tasks, and mise asks you to trust it in the pane when the task runs. Listing tasks reads the files and asks mise (`mise tasks ls`); it never runs them.
+
+### Tool versions on title bars
+
+In a mise project, a local pane's title bar shows the tools mise sets up there next to the folder, like `~/app · node 24.1 · python 3.12` (a `?` means mise hasn't installed that version yet). Tools from your global mise config are left out, since they would be on every pane. Turn it off in Settings > Workspaces > Show project tool versions.
 
 ## Sticky notes
 

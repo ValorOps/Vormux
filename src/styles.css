@@ -2003,3 +2003,19 @@ body.rack-open #rack-btn {
 .update-install:hover {
   background: color-mix(in srgb, var(--accent) 85%, #000);
 }
+
+/* The command a project task will run, in the trust dialog. */
+.trust-command {
+  display: block;
+  margin: 4px 0 8px;
+  padding: 8px 10px;
+  border-radius: 6px;
+  background: color-mix(in srgb, currentColor 8%, transparent);
+  font-family: var(--mono, ui-monospace, "SF Mono", Menlo, monospace);
+  font-size: 12px;
+  white-space: pre-wrap;
+  word-break: break-all;
+}
+#trust-dialog .actions button {
+  white-space: nowrap;
+}

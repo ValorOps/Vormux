@@ -233,6 +233,26 @@
     folder_info({ path }) {
       log.infoFor = path;
     },
+    // A mise project at ~/app (src/project.ts reads these).
+    project_tasks({ path }) {
+      if (!/^\/Users\/alex\/app(\/|$)/.test(path)) return { root: "" };
+      return {
+        root: "/Users/alex/app",
+        miseTasks: JSON.stringify([
+          { name: "build", description: "Build the app", source: "/Users/alex/app/mise.toml" },
+          { name: "test:unit", description: "", source: "/Users/alex/app/mise.toml" },
+        ]),
+        makefile: "# Check the code\nlint:\n\tgolangci-lint run\n",
+        packageJson: null,
+      };
+    },
+    project_tools({ path }) {
+      if (!/^\/Users\/alex\/app(\/|$)/.test(path)) return null;
+      return JSON.stringify({
+        node: [{ version: "24.1.0", requested_version: "24", installed: true, source: { path: "/Users/alex/app/mise.toml" } }],
+        jq: [{ version: "1.7.1", installed: true, source: { path: "/Users/alex/.config/mise/config.toml" } }],
+      });
+    },
     open_settings({ section }) {
       // The app opens a native window; here a popup stands in (and is reused).
       if (log.settingsWindow && !log.settingsWindow.closed) return log.settingsWindow.focus();

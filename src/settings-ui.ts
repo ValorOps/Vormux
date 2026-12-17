@@ -317,6 +317,11 @@ export class SettingsPanel {
           (v) => setSetting("newShellIn", v as Settings["newShellIn"]),
         ),
       ),
+      row(
+        "Show project tool versions",
+        "On a pane's title bar, the versions mise sets up in its folder, like node 24.1 · python 3.12",
+        toggle(settings.projectTools, (v) => setSetting("projectTools", v)),
+      ),
     );
       const k = group(b, "After quitting");
     const state = document.createElement("small");
