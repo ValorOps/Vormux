@@ -27,7 +27,7 @@
 - **21 themes**, light and dark following macOS, plus iTerm2 and Ghostty theme import.
 - **Nothing installed on remote hosts.** Vormux uses your system `ssh` and your `~/.ssh/config`, stores no passwords or keys, and leaves no files behind on the hosts you connect to.
 
-Status: early development, version 0.1.1, for macOS and Windows. Download it from [Releases](https://github.com/ValorOps/Vormux/releases), or build it from source as below.
+Status: early development, version 0.2.0, for macOS and Windows. Download it from [Releases](https://github.com/ValorOps/Vormux/releases), or build it from source as below.
 
 ## Contents
 
@@ -96,7 +96,7 @@ After pulling new changes, run `npm install` again in case a package was added.
 
 To publish a release: set the version in `package.json`, `src-tauri/Cargo.toml` and `src-tauri/tauri.conf.json`, add notes in `docs/releases/v<version>.md`, and push a `v<version>` tag. The Release workflow builds the Windows installers and a universal Mac `.dmg` and attaches them to a draft release, which goes public when you publish it on the Releases page.
 
-Updates: from 0.1.2 on, installed copies look for `latest.json` on the newest published release and offer to install it (Settings > About also has Check for Updates). The workflow signs the update files with the updater key in the repo secrets `TAURI_SIGNING_PRIVATE_KEY` and `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`, and writes `latest.json` into the draft. Keep a backup of that key: installed copies only accept updates signed with it, and its public half is in `src-tauri/tauri.conf.json`. A draft or prerelease reaches nobody, so an update goes out the moment the draft is published.
+Updates: from 0.2.0 on, installed copies look for `latest.json` on the newest published release and offer to install it (Settings > About also has Check for Updates). The workflow signs the update files with the updater key in the repo secrets `TAURI_SIGNING_PRIVATE_KEY` and `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`, and writes `latest.json` into the draft. Keep a backup of that key: installed copies only accept updates signed with it, and its public half is in `src-tauri/tauri.conf.json`. A draft or prerelease reaches nobody, so an update goes out the moment the draft is published.
 
 ## Windows
 
