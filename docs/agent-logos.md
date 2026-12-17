@@ -27,7 +27,20 @@ multi-colour mark is approximated with a single gradient.
 | Qwen Code | Qwen | Simple Icons 16.41.0 (`qwen`), from qwen.ai |
 | Kimi Code | Kimi | Simple Icons 16.41.0 (`kimi`), from Moonshot AI's branding guide |
 | Cline CLI | Cline | Simple Icons 16.41.0 (`cline`), from cline.bot |
+| Hermes Agent | Hermes Agent | [Lobe Icons](https://github.com/lobehub/lobe-icons) 1.107.0 (`hermesagent`) |
+| Aider | Aider | Aider's own favicon, `aider/website/assets/icons/safari-pinned-tab.svg` in the Aider repository |
+| Amp | Amp | Lobe Icons 1.107.0 (`amp`) |
+| Droid | Factory | Factory's own icon, https://factory.com/icon.svg (mark only, without its black square) |
+| Kiro CLI | Kiro | Lobe Icons 1.107.0 (`kiro`) |
+| Junie CLI | Junie | Lobe Icons 1.107.0 (`junie`) |
+| OpenHands CLI | OpenHands | Lobe Icons 1.107.0 (`openhands`) |
+| Qoder CLI | Qoder | Lobe Icons 1.107.0 (`qoder`) |
+| Goose (added with +) | Goose | Lobe Icons 1.107.0 (`goose`) |
 
-Simple Icons distributes its SVG data under CC0; that covers the drawing, not
-the trademark. Hermes Agent, Aider, Crush, Amp, Droid and Kiro CLI have no mark
-in Simple Icons yet and use the generic icon.
+Simple Icons distributes its SVG data under CC0 and Lobe Icons under MIT; that
+covers the drawing, not the trademark. Crush has no standalone mark (only an
+animated wordmark), so it keeps the generic icon.
+
+Goose (`goose`) and Cursor's newer `agent` command are not looked for
+automatically, because those words name other tools too. Add them with + and
+the row picks up their mark from the program its command starts.

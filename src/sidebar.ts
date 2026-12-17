@@ -4,7 +4,7 @@ import { settings } from "./settings";
 import { folderName, tildify, workspaceName } from "./paths";
 import { THIS_COMPUTER } from "./platform";
 import { invoke } from "@tauri-apps/api/core";
-import { AgentLogo, agentLogo } from "./agent-logos";
+import { AgentLogo, agentLogo, programLogo } from "./agent-logos";
 import { Agent, AgentPrefs, KNOWN_AGENTS, agentById, agentKey, isAgentKey, listAgents, parsePrefs, programOf } from "./agents";
 
 export { folderName, tildify };
@@ -746,13 +746,15 @@ export class Sidebar {
 
 /**
  * An agent's own logo: by id for a found agent, else by the program its
- * command starts, so your own "claude --model opus" row still shows Claude's.
+ * command starts, so your own "claude --model opus" row still shows Claude's
+ * (and a "goose" row you added shows Goose's).
  */
 function logoFor(agent: Agent): AgentLogo | undefined {
   const byId = agentLogo(agent.id);
   if (byId) return byId;
-  const known = KNOWN_AGENTS.find((a) => a.command === programOf(agent.command));
-  return known ? agentLogo(known.id) : undefined;
+  const program = programOf(agent.command);
+  const known = KNOWN_AGENTS.find((a) => a.command === program);
+  return (known && agentLogo(known.id)) || programLogo(program);
 }
 
 let gradientSeq = 0;
@@ -766,6 +768,7 @@ function logoBadge(logo: AgentLogo): SVGSVGElement {
   svg.setAttribute("aria-hidden", "true");
   const path = document.createElementNS(NS, "path");
   path.setAttribute("d", logo.path);
+  if (logo.fillRule) path.setAttribute("fill-rule", logo.fillRule);
   if (logo.color === "gradient") {
     // Antigravity's mark: a yellow, red, green and blue sweep.
     const id = `agent-logo-grad-${++gradientSeq}`;

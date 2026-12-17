@@ -17,6 +17,7 @@ const ALWAYS = new Set([
   // AI coding agents: they sit at their own prompt waiting for you.
   "claude", "codex", "gemini", "agy", "copilot", "cursor-agent", "hermes", "opencode", "aider",
   "crush", "amp", "droid", "qwen", "kimi", "kiro-cli", "cline", "goose",
+  "junie", "openhands", "qodercli",
 ]);
 
 /** Shells and REPLs: interactive when started without a script or -c. */
