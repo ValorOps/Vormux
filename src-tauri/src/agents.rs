@@ -42,15 +42,15 @@ fn login_path() -> Option<String> {
         return None;
     }
     let shell = crate::pty::user_shell(None);
-    let mut child = Command::new(&shell)
-        // -i too: many people set PATH in ~/.zshrc or ~/.bashrc, which only
-        // interactive shells read.
-        .args(["-l", "-i", "-c", "/usr/bin/env"])
+    let mut cmd = Command::new(&shell);
+    // -i too: many people set PATH in ~/.zshrc or ~/.bashrc, which only
+    // interactive shells read.
+    cmd.args(["-l", "-i", "-c", "/usr/bin/env"])
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
-        .stderr(Stdio::null())
-        .spawn()
-        .ok()?;
+        .stderr(Stdio::null());
+    without_terminal(&mut cmd);
+    let mut child = cmd.spawn().ok()?;
     let mut stdout = child.stdout.take()?;
     let reader = std::thread::spawn(move || {
         let mut buf = Vec::new();
@@ -71,6 +71,31 @@ fn login_path() -> Option<String> {
     }
     let out = reader.join().ok()?;
     path_from_env(&String::from_utf8_lossy(&out))
+}
+
+/// Run `cmd` in a session of its own, with no controlling terminal.
+///
+/// An interactive shell (`-i`) takes over the terminal it finds: it makes
+/// itself the foreground job and doesn't hand the terminal back when it exits.
+/// Vormux inherits a terminal when it is started from one (`npm run tauri dev`),
+/// so asking the login shell for PATH left that terminal's foreground job
+/// pointing at a process that was gone, and Ctrl+C there reached nothing.
+fn without_terminal(cmd: &mut Command) {
+    #[cfg(unix)]
+    {
+        use std::os::unix::process::CommandExt;
+        // SAFETY: setsid is async-signal-safe and touches no memory of ours.
+        unsafe {
+            cmd.pre_exec(|| {
+                if libc::setsid() == -1 {
+                    return Err(std::io::Error::last_os_error());
+                }
+                Ok(())
+            });
+        }
+    }
+    #[cfg(not(unix))]
+    let _ = cmd;
 }
 
 /// Folders where these tools' own installers put them, for when no PATH
@@ -169,6 +194,29 @@ pub fn which(name: &str) -> Option<PathBuf> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The PATH lookup's shell must not be able to take over the terminal
+    /// Vormux was started from (Ctrl+C stopped working in `tauri dev`).
+    #[cfg(unix)]
+    #[test]
+    fn path_shell_runs_without_a_terminal() {
+        let mut cmd = Command::new("/bin/sleep");
+        cmd.arg("5");
+        without_terminal(&mut cmd);
+        let mut child = cmd.spawn().unwrap();
+        let pid = child.id() as libc::pid_t;
+        // SAFETY: getsid only reads the process table.
+        let sid = unsafe { libc::getsid(pid) };
+        let _ = child.kill();
+        let _ = child.wait();
+        assert_eq!(sid, pid, "should lead its own session");
+
+        let mut cmd = Command::new("/bin/sh");
+        cmd.args(["-c", "(: </dev/tty) 2>/dev/null && echo tty || echo none"]).stderr(Stdio::null());
+        without_terminal(&mut cmd);
+        let out = cmd.output().unwrap();
+        assert_eq!(String::from_utf8_lossy(&out.stdout).trim(), "none");
+    }
 
     #[test]
     fn names_stay_plain() {
