@@ -557,7 +557,13 @@ pub fn resize(session: &PtySession, rows: u16, cols: u16) -> anyhow::Result<()> 
             pixel_width: 0,
             pixel_height: 0,
         }),
-        Backend::Tmux(control) => Ok(control.resize(rows, cols)?),
+        Backend::Tmux(control) => {
+            // Queued for the writer thread, which never blocks this caller
+            // (see tmux::Control::request_resize).
+            control.request_resize(rows, cols);
+            let _ = session.input.send(Vec::new());
+            Ok(())
+        }
     }
 }
 

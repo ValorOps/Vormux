@@ -328,6 +328,8 @@ fn unpin_size(path: &Path, name: &str) {
 pub struct Control {
     child: Child,
     stdin: Arc<Mutex<ChildStdin>>,
+    /// The latest size asked for and not yet sent (see `request_resize`).
+    resize_to: Arc<Mutex<Option<(u16, u16)>>>,
     path: PathBuf,
     name: String,
     /// The pane's terminal device (/dev/ttys012), found on first use; the
@@ -397,6 +399,7 @@ pub fn start(
     let control = Control {
         child,
         stdin: Arc::new(Mutex::new(stdin)),
+        resize_to: Arc::new(Mutex::new(None)),
         path: path.to_path_buf(),
         name: name.to_string(),
         tty: Mutex::new(None),
@@ -424,10 +427,18 @@ impl Control {
     }
 
     /// A handle for the writer thread. Short lines: tmux reads commands a
-    /// line at a time.
+    /// line at a time. Each call first sends the size `request_resize` last
+    /// asked for, if any, so an empty call just does that.
     pub fn writer(&self) -> impl Fn(&[u8]) -> std::io::Result<()> + Send + 'static {
         let stdin = Arc::clone(&self.stdin);
+        let resize_to = Arc::clone(&self.resize_to);
         move |bytes: &[u8]| {
+            let size = resize_to.lock().unwrap_or_else(|e| e.into_inner()).take();
+            if let Some((rows, cols)) = size {
+                let mut s = stdin.lock().unwrap_or_else(|e| e.into_inner());
+                s.write_all(format!("refresh-client -C {cols},{rows}\n").as_bytes())?;
+                s.flush()?;
+            }
             for chunk in bytes.chunks(256) {
                 let mut s = stdin.lock().unwrap_or_else(|e| e.into_inner());
                 s.write_all(keys_command(chunk).as_bytes())?;
@@ -438,8 +449,19 @@ impl Control {
         }
     }
 
+    /// Resize now, writing to tmux on this thread. Only while starting, before
+    /// the writer thread runs; afterwards use `request_resize`.
     pub fn resize(&self, rows: u16, cols: u16) -> std::io::Result<()> {
         self.send(&format!("refresh-client -C {cols},{rows}"))
+    }
+
+    /// Note a new size for the writer thread to send. It never blocks: a
+    /// resize used to write to tmux right away, while the caller held the
+    /// lock on every session, so a stalled tmux pipe could hold up all of
+    /// them. Sizes asked for before the writer gets to them collapse into
+    /// the latest. Wake the writer afterwards (an empty write).
+    pub fn request_resize(&self, rows: u16, cols: u16) {
+        *self.resize_to.lock().unwrap_or_else(|e| e.into_inner()) = Some((rows, cols));
     }
 
     /// The pane's terminal device, looked up once.
@@ -620,6 +642,32 @@ mod tests {
             .unwrap();
         assert!(String::from_utf8_lossy(&pinned.stdout).trim().is_empty());
         b.control.end();
+        std::fs::remove_dir_all(&tmp).ok();
+    }
+
+    /// Resizes wait for the writer, and only the latest is sent.
+    #[test]
+    fn resizes_go_through_the_writer() {
+        let Some(path) = usable() else { return };
+        let tmp = std::env::temp_dir().join(format!("vormux-tmux-size-{}", std::process::id()));
+        let name = format!("rk-size-{}", std::process::id());
+        kill_session(&path, &name);
+        let argv = ["/bin/sh".to_string()];
+        let mut a = start(&path, &tmp, &name, &argv, &[], None, 24, 80).unwrap();
+        let mut out = Out::new(a.stdout);
+        let size = || query(&path, &name, "#{window_width}x#{window_height}").unwrap_or_default();
+        a.control.write(b"echo up\"\"\r").unwrap();
+        out.until("up");
+        a.control.request_resize(30, 50);
+        a.control.request_resize(20, 60);
+        assert_eq!(size(), "80x24", "nothing sent before the writer runs");
+        (a.control.writer())(&[]).unwrap();
+        let deadline = std::time::Instant::now() + Duration::from_secs(5);
+        while size() != "60x20" && std::time::Instant::now() < deadline {
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        assert_eq!(size(), "60x20");
+        a.control.end();
         std::fs::remove_dir_all(&tmp).ok();
     }
 

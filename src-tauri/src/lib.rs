@@ -214,6 +214,13 @@ fn window_backdrop(backdrop: State<Backdrop>) -> &'static str {
     backdrop.0
 }
 
+/// The Windows build number (None on other systems). xterm.js needs it to
+/// handle resizes the way ConPTY redraws the screen.
+#[tauri::command]
+fn windows_build() -> Option<u32> {
+    platform::windows_build()
+}
+
 /// Set once at startup, when the main window's backdrop is applied.
 struct Backdrop(&'static str);
 
@@ -383,6 +390,7 @@ pub fn run() {
             shell_name,
             local_shells,
             window_backdrop,
+            windows_build,
             open_issue_page,
             open_settings,
             reveal_folder,

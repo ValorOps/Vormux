@@ -3,7 +3,7 @@
 // effect at once: themes and fonts restyle open terminals, the heartbeat
 // limits apply on the next tick, and so on.
 
-import type { ITheme } from "@xterm/xterm";
+import type { ITheme, IWindowsPty } from "@xterm/xterm";
 import { Theme, importedThemes, saveImported, themeById, uiVars } from "./themes";
 import { send } from "./settings-sync";
 import { DEFAULT_FONT, isWindows } from "./platform";
@@ -210,9 +210,20 @@ export function xtermTheme(): ITheme {
   return out as ITheme;
 }
 
+/**
+ * On Windows every session runs on ConPTY, which redraws the screen itself
+ * after a resize; xterm.js has to know, and which build it is, or making the
+ * window taller pulls old lines back into view. Set at startup (main.ts).
+ */
+let windowsPty: IWindowsPty | undefined;
+export function setWindowsBuild(build: number | null): void {
+  windowsPty = build ? { backend: "conpty", buildNumber: build } : undefined;
+}
+
 /** Terminal options from the settings, for new and open terminals. */
 export function terminalOptions() {
   return {
+    ...(windowsPty ? { windowsPty } : {}),
     fontFamily: `"${settings.fontFamily}", "SF Mono", SFMono-Regular, Menlo, Monaco, "Cascadia Mono", Consolas, monospace`,
     fontSize: settings.fontSize,
     lineHeight: settings.lineHeight,

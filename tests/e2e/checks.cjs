@@ -1221,3 +1221,40 @@ module.exports["typing while a shell starts isn't lost, and a quick exit can be 
   await entry(page, "h2").click();
   await page.waitForFunction(() => document.querySelector(".pane-view.focused .xterm-rows").innerText.includes("Welcome to 198.51.100.21"));
 };
+
+module.exports["small windows keep terminals usable and floating panes reachable"] = async (page) => {
+  // Both drawers open, then a small window: the main terminal keeps most of
+  // the room, and no program is squeezed to a couple of columns or a row.
+  await page.keyboard.press("Meta+b");
+  await page.locator("#tiles .pane-drawer.bottom:not([hidden]) .xterm").waitFor();
+  await page.keyboard.press("Meta+Backslash");
+  await page.locator("#tiles .pane-drawer.right:not([hidden]) .xterm").waitFor();
+  await page.setViewportSize({ width: 520, height: 240 });
+  await page.waitForTimeout(400);
+  const sizes = await page.evaluate(() => {
+    const box = (sel) => document.querySelector(sel).getBoundingClientRect();
+    return { main: box(".pane-main"), right: box(".pane-drawer.right"), bottom: box(".pane-drawer.bottom") };
+  });
+  assert.ok(sizes.main.width > sizes.right.width && sizes.main.height > sizes.bottom.height, JSON.stringify(sizes));
+  for (const [id, s] of Object.entries(await page.evaluate(() => window.__mock.sizes))) {
+    assert.ok(s.cols >= 10 && s.rows >= 3, `session ${id} is ${s.cols}x${s.rows}`);
+  }
+  await page.setViewportSize({ width: 1000, height: 640 });
+
+  // A floating pane near the bottom right stays on screen when the window shrinks.
+  await entry(page, "h1").click({ button: "right" });
+  await page.locator(".context-menu .menu-item", { hasText: "Open in Floating Pane" }).click();
+  const float = page.locator("#floating-panes .pane-view.floating");
+  await float.waitFor();
+  const head = await float.locator(".pane-head").boundingBox();
+  await page.mouse.move(head.x + 60, head.y + 10);
+  await page.mouse.down();
+  await page.mouse.move(head.x + 60 + 400, head.y + 10 + 300, { steps: 4 });
+  await page.mouse.up();
+  await page.setViewportSize({ width: 700, height: 460 });
+  await page.waitForTimeout(300);
+  const [f, layer] = await page.evaluate(() =>
+    [".pane-view.floating", "#floating-panes"].map((s) => document.querySelector(s).getBoundingClientRect().toJSON()),
+  );
+  assert.ok(f.left >= layer.left && f.top >= layer.top && f.right <= layer.right + 1 && f.bottom <= layer.bottom + 1, JSON.stringify({ f, layer }));
+};

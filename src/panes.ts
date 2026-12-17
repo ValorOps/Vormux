@@ -1,3 +1,4 @@
+import { FLOAT_MIN_H, FLOAT_MIN_W, insideBox, MIN_PANE_H, MIN_PANE_W, splitRatio } from "./pane-layout";
 import { Session } from "./session";
 import { hint } from "./shortcuts";
 import { FILE_MANAGER, INFO_LABEL } from "./platform";
@@ -342,7 +343,7 @@ export class Tiles {
         const rect = box.getBoundingClientRect();
         const move = (m: MouseEvent) => {
           const r = n.dir === "row" ? (m.clientX - rect.left) / rect.width : (m.clientY - rect.top) / rect.height;
-          n.ratio = Math.min(0.85, Math.max(0.15, r));
+          n.ratio = splitRatio(r, n.dir === "row" ? rect.width : rect.height, n.dir === "row" ? MIN_PANE_W : MIN_PANE_H);
           size();
         };
         const up = () => {
@@ -375,6 +376,21 @@ export class Tiles {
   }
 }
 
+/** Move and shrink a floating pane back inside `layer` if it doesn't fit. */
+export function keepInside(p: PaneView, layer: HTMLElement): void {
+  const w = layer.clientWidth;
+  const h = layer.clientHeight;
+  if (!p.floating || !w || !h) return;
+  const box = { left: p.el.offsetLeft, top: p.el.offsetTop, width: p.el.offsetWidth, height: p.el.offsetHeight };
+  const fit = insideBox(box, w, h);
+  if (fit.left === box.left && fit.top === box.top && fit.width === box.width && fit.height === box.height) return;
+  // offset sizes include the border, CSS width and height may not.
+  const cs = getComputedStyle(p.el);
+  Object.assign(p.el.style, { left: `${fit.left}px`, top: `${fit.top}px` });
+  if (fit.width !== box.width) p.el.style.width = `${fit.width - (box.width - parseFloat(cs.width))}px`;
+  if (fit.height !== box.height) p.el.style.height = `${fit.height - (box.height - parseFloat(cs.height))}px`;
+}
+
 /** Let a floating pane be moved by its title bar and resized from its corner. */
 export function makeFloating(p: PaneView, layer: HTMLElement, index: number): void {
   p.floating = true;
@@ -395,8 +411,8 @@ export function makeFloating(p: PaneView, layer: HTMLElement, index: number): vo
     grip.className = "resize-grip";
     p.el.append(grip);
     drag(grip, (dx, dy, start) => {
-      p.el.style.width = `${Math.max(260, start.width + dx)}px`;
-      p.el.style.height = `${Math.max(140, start.height + dy)}px`;
+      p.el.style.width = `${Math.max(FLOAT_MIN_W, start.width + dx)}px`;
+      p.el.style.height = `${Math.max(FLOAT_MIN_H, start.height + dy)}px`;
     });
     drag(p.header, (dx, dy, start) => {
       if (!p.floating) return;

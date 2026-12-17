@@ -464,11 +464,13 @@ body.resizing * {
   display: grid;
   grid-template: "main right" 1fr "bottom bottom" 0 / 1fr 0;
 }
+/* A drawer never takes more than its share, even in a small pane: its
+ * minimum gives way first, so the main terminal keeps most of the room. */
 .pane-body.with-right {
-  grid-template-columns: 1fr minmax(200px, 38%);
+  grid-template-columns: 1fr minmax(min(200px, 38%), 38%);
 }
 .pane-body.with-bottom {
-  grid-template-rows: 1fr minmax(110px, 34%);
+  grid-template-rows: 1fr minmax(min(110px, 34%), 34%);
 }
 .pane-main,
 .pane-drawer {

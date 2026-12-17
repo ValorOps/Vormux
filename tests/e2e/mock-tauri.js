@@ -263,6 +263,7 @@
             { id: "cmd", name: "Command Prompt", path: "C:\\Windows\\System32\\cmd.exe" },
           ]
         : [],
+    windows_build: () => (/Windows/.test(navigator.userAgent) ? 22631 : null),
     window_backdrop: () => (/Windows/.test(navigator.userAgent) ? "mica" : "vibrancy"),
     open_issue_page() {
       log.openedIssues = (log.openedIssues ?? 0) + 1;

@@ -47,6 +47,10 @@ export interface SessionOptions {
  * output has been quiet this long. */
 const COMMAND_QUIET_MS = 1500;
 
+/** Smallest size a terminal is fitted to (see Session.refit). */
+const MIN_COLS = 10;
+const MIN_ROWS = 3;
+
 /** The sidebar id for a target: "local" or the host's id. */
 export function keyFor(target: Target): string {
   if (target.kind === "agent") return agentKey(target.agent.id);
@@ -271,9 +275,17 @@ export class Session {
     this.el.hidden = true;
   }
 
-  /** Match the terminal to its element's size. A hidden element has none, so skip. */
+  /**
+   * Match the terminal to its element's size. A hidden element has none, so
+   * skip; so is one squeezed too small to use (a pane dragged nearly shut),
+   * which would otherwise shrink the program to a couple of columns and
+   * make it reflow everything. It keeps its last size until there's room.
+   */
   refit(): void {
-    if (!this.el.hidden) this.fit.fit();
+    if (this.el.hidden) return;
+    const d = this.fit.proposeDimensions();
+    if (!d || d.cols < MIN_COLS || d.rows < MIN_ROWS) return;
+    this.fit.fit();
   }
 
   /** Start the shell or ssh, unless it is already running or starting. */
