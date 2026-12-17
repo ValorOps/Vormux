@@ -85,6 +85,15 @@ export class Session {
   /** Command still to type for this run (see SessionOptions.command). */
   private pending = "";
   private pendingTimer: number | undefined;
+  /** The shell showed its prompt before its PTY id arrived: type `pending` then. */
+  private promptEarly = false;
+  /**
+   * What you typed or pasted while the session was starting, sent once it
+   * has started. Only your own input: replies xterm.js makes to output it
+   * parsed (a replay of the screen, say) are dropped, as no program asked.
+   */
+  private early: string[] = [];
+  private lastCompose = 0;
 
   constructor(
     public target: Target,
@@ -174,9 +183,15 @@ export class Session {
     this.term.parser.registerCsiHandler({ prefix: "?", final: "h" }, modeChanged);
     this.term.parser.registerCsiHandler({ prefix: "?", final: "l" }, modeChanged);
 
+    // xterm.js sends composed (IME) text a moment after the composition ends.
+    this.el.addEventListener("compositionend", () => (this.lastCompose = performance.now()), true);
+
     // Keystrokes (and pastes) go to this session's PTY as-is.
     this.term.onData((data) => {
-      if (this.ptyId === null) return;
+      if (this.ptyId === null) {
+        if (this.starting && this.isUserInput() && this.early.join("").length < 65536) this.early.push(data);
+        return;
+      }
       invoke("pty_write", { id: this.ptyId, data }).catch((err) => console.error("pty_write", err));
     });
     // fit() fires onResize when rows/cols change; tell the PTY so programs reflow.
@@ -211,6 +226,18 @@ export class Session {
     this.term.focus();
   }
 
+  /**
+   * Whether xterm.js is sending something you did (a key, a paste, a click)
+   * rather than its own reply to a query in the output. It sends your input
+   * while handling the browser event, and replies while parsing output, when
+   * there is no event.
+   */
+  private isUserInput(): boolean {
+    const ev = (window as { event?: Event }).event;
+    if (ev && /^(key|input|paste|drop|mouse|wheel|click|dblclick|auxclick|contextmenu|pointer|touch)/.test(ev.type)) return true;
+    return performance.now() - this.lastCompose < 100;
+  }
+
   private get modesKey(): string {
     return `vormux.modes.${this.key}`;
   }
@@ -233,6 +260,7 @@ export class Session {
   /** Type the pending command (once), when the shell is ready for it. */
   private typePending(): void {
     window.clearTimeout(this.pendingTimer);
+    if (this.pending && this.ptyId === null && this.starting) this.promptEarly = true;
     if (!this.pending || this.ptyId === null) return;
     const cmd = this.pending;
     this.pending = "";
@@ -258,6 +286,12 @@ export class Session {
     this.term.reset(); // fresh screen and modes for the new run
     this.commands.reset();
     this.pending = this.opts.command?.trim() ?? "";
+    this.promptEarly = false;
+    this.early = [];
+    // The program can end before pty_spawn's answer arrives (the exit is sent
+    // on its own channel, and the two aren't ordered): then the answer's id
+    // is already dead and must not make the session look running.
+    let exited = false;
     this.beat.setSession(null);
     if (target.kind === "host") {
       this.term.write(`\x1b[2mConnecting to ${target.host.name} (${hostLabel(target.host)})…\x1b[0m\r\n`);
@@ -290,6 +324,8 @@ export class Session {
     const onExit = new Channel<number | null>();
     onExit.onmessage = (code) => {
       if (gen !== this.generation) return;
+      exited = true;
+      this.early = [];
       this.starting = false;
       this.ptyId = null;
       this.beat.setSession(null);
@@ -336,15 +372,22 @@ export class Session {
           void invoke("pty_kill", { id });
           return;
         }
+        if (exited) return; // already over (see `exited`)
         this.starting = false;
         this.ptyId = id;
         this.beat.setSession(id);
         // Catch a resize that happened while the session was starting.
         void invoke("pty_resize", { id, rows: this.term.rows, cols: this.term.cols });
+        // Catch up on a prompt that came first, then on what you typed meanwhile.
+        if (this.promptEarly) this.typePending();
+        const typed = this.early.join("");
+        this.early = [];
+        if (typed) invoke("pty_write", { id, data: typed }).catch((err) => console.error("pty_write", err));
       })
       .catch((err) => {
         if (gen !== this.generation) return;
         this.starting = false;
+        this.early = [];
         this.term.writeln(`\x1b[31mFailed to start: ${err}\x1b[0m`);
       });
   }
@@ -368,6 +411,7 @@ export class Session {
   dispose(): void {
     this.generation++; // ignore anything the old run still sends
     window.clearTimeout(this.pendingTimer);
+    this.early = [];
     if (this.ptyId !== null) void invoke("pty_kill", { id: this.ptyId });
     this.ptyId = null;
     this.beat.setSession(null);

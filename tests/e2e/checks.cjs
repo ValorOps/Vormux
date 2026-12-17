@@ -1195,3 +1195,29 @@ module.exports["kept sessions: one reply per terminal query, and paste mode come
   await page.waitForFunction(() => window.__mock.writes.some((w) => w.data.includes("one")));
   assert.ok((await writes()).includes("\x1b[200~one\rtwo\x1b[201~"), JSON.stringify(await writes()));
 };
+
+module.exports["typing while a shell starts isn't lost, and a quick exit can be restarted"] = async (page) => {
+  // A slow start: the shell's prompt shows before its id arrives.
+  await page.evaluate(() => (window.__mock.spawnDelay = 400));
+  await page.keyboard.press("Meta+d");
+  await page.waitForFunction(() => document.querySelectorAll("#tiles .pane-view").length === 2);
+  await page.keyboard.type("echo typed-early");
+  await page.keyboard.press("Enter");
+  await page.waitForFunction(() => document.querySelector(".pane-view.focused .xterm-rows").innerText.includes("typed-early\n"));
+  // A tool's command, waiting for that early prompt, is typed too.
+  await entry(page, "h1").click();
+  await page.keyboard.press("Meta+Alt+Digit2");
+  await page.waitForFunction(() => document.querySelector("#float-body .xterm-rows")?.innerText.includes("df -h"));
+  await page.click("#float-close");
+  await page.evaluate(() => (window.__mock.spawnDelay = 0));
+
+  // The program ends before pty_spawn answers: the session isn't stuck
+  // looking alive, and clicking it starts it again.
+  await page.evaluate(() => (window.__mock.dieOnSpawn = true));
+  await entry(page, "h2").click();
+  await page.waitForFunction(() => document.querySelector(".pane-view.focused .xterm-rows")?.innerText.includes("connection to db-01 closed"));
+  await page.waitForTimeout(150); // the late answer arrives
+  await page.evaluate(() => (window.__mock.dieOnSpawn = false));
+  await entry(page, "h2").click();
+  await page.waitForFunction(() => document.querySelector(".pane-view.focused .xterm-rows").innerText.includes("Welcome to 198.51.100.21"));
+};

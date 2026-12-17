@@ -118,7 +118,21 @@
       delete all[key];
       localStorage.setItem("mock.scrollback", JSON.stringify(all));
     },
-    pty_spawn({ target, shell, onOutput, onExit, command, cwd, persist, restore, env }) {
+    pty_spawn(args) {
+      // A test can make starting slow (__mock.spawnDelay, in ms), or make the
+      // program end before the answer arrives (__mock.dieOnSpawn).
+      if (log.dieOnSpawn) {
+        const id = nextPty++;
+        send(args.onExit, 1);
+        return new Promise((res) => setTimeout(() => res(id), 50));
+      }
+      if (log.spawnDelay) {
+        const r = handlers.__spawn(args);
+        return new Promise((res) => setTimeout(() => res(r), log.spawnDelay));
+      }
+      return handlers.__spawn(args);
+    },
+    __spawn({ target, shell, onOutput, onExit, command, cwd, persist, restore, env }) {
       const id = nextPty++;
       log.lastSpawn = { target, shell, cwd, env };
       // Scrollback saved before the "restart", shown before a fresh shell's output.
