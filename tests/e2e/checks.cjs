@@ -681,6 +681,12 @@ module.exports["project tasks run from the palette, after a trust prompt"] = asy
   await page.locator("#trust-cancel").click();
   await dialog.waitFor({ state: "hidden" });
   assert.equal(await panes(), 1);
+  // Esc cancels too.
+  await pick("lint");
+  await dialog.waitFor();
+  await page.keyboard.press("Escape");
+  await dialog.waitFor({ state: "hidden" });
+  assert.equal(await panes(), 1);
   // Trusting the folder runs it in a new pane split off this one.
   await pick("build");
   await dialog.waitFor();

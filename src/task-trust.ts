@@ -44,31 +44,33 @@ export function confirmTask(root: string, task: Task, run: () => void, onClose: 
   const once = document.getElementById("trust-once")!;
   const always = document.getElementById("trust-always")!;
   const cancel = document.getElementById("trust-cancel")!;
-  let picked = false;
-  const done = (fn?: () => void) => () => {
-    picked = !!fn;
-    dialog.close();
-    fn?.();
+  // Everything happens at once on a click or Esc, before the next key: the
+  // dialog's own "close" event comes a moment later, and giving the keyboard
+  // back then could take it from whatever was opened meanwhile (like ⌘K).
+  let settled = false;
+  const finish = (fn: () => void) => () => {
+    if (settled) return;
+    settled = true;
+    once.removeEventListener("click", onOnce);
+    always.removeEventListener("click", onAlways);
+    cancel.removeEventListener("click", onCancel);
+    dialog.removeEventListener("cancel", onCancel);
+    dialog.removeEventListener("close", onCancel);
+    if (dialog.open) dialog.close();
+    fn();
   };
-  const onOnce = done(run);
-  const onAlways = done(() => {
+  const onOnce = finish(run);
+  const onAlways = finish(() => {
     trust(root);
     run();
   });
-  const onCancel = done();
+  const onCancel = finish(onClose);
   once.addEventListener("click", onOnce);
   always.addEventListener("click", onAlways);
   cancel.addEventListener("click", onCancel);
-  dialog.addEventListener(
-    "close",
-    () => {
-      once.removeEventListener("click", onOnce);
-      always.removeEventListener("click", onAlways);
-      cancel.removeEventListener("click", onCancel);
-      if (!picked) onClose();
-    },
-    { once: true },
-  );
+  // Esc, and any other way the dialog closes.
+  dialog.addEventListener("cancel", onCancel);
+  dialog.addEventListener("close", onCancel);
   dialog.showModal();
   once.focus();
 }
