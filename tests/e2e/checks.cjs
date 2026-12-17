@@ -1069,3 +1069,94 @@ module.exports["you can add, edit and remove your own agent"] = async (page) => 
   await page.locator(".context-menu .menu-item", { hasText: "Remove from Sidebar" }).click();
   await page.locator("#agent-list .sidebar-empty").waitFor();
 };
+
+module.exports["rack: drags give the tile the keyboard, and zoomed clicks land on the right cell"] = async (page) => {
+  await entry(page, "h1").click({ button: "right" });
+  await page.locator(".context-menu .menu-item", { hasText: "Open in Split Right" }).click();
+  await page.waitForFunction(() => document.querySelectorAll("#tiles .pane-view").length === 2);
+  await page.keyboard.press("Shift+Meta+r");
+  await page.locator("#rack:not([hidden])").waitFor();
+  const tile = (id) => page.locator(`.rack-tile[data-key="${id}"]`);
+  const rows = (id) => page.locator(`.rack-tile[data-key="${id}"] .xterm-rows`).innerText();
+  await page.waitForFunction(() => document.querySelector('.rack-tile[data-key="h1"] .xterm-rows').innerText.includes("$"));
+  const dragBy = async (box, dx, dy) => {
+    await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(box.x + box.width / 2 + dx, box.y + box.height / 2 + dy, { steps: 4 });
+    await page.mouse.up();
+  };
+
+  // Typing in the local tile, then moving the host's tile by its title:
+  // typing now goes to the host, not to the local shell.
+  await tile("local").locator(".rack-body").click();
+  await dragBy(await tile("h1").locator(".rack-head").boundingBox(), 0, 40);
+  assert.ok(await tile("h1").evaluate((el) => el.classList.contains("focused")));
+  await page.keyboard.type("echo went-to-host");
+  await page.keyboard.press("Enter");
+  await page.waitForFunction(() => document.querySelector('.rack-tile[data-key="h1"] .xterm-rows').innerText.includes("went-to-host\n"));
+  assert.ok(!(await rows("local")).includes("went-to-host"));
+  // Same for the resize corner.
+  await dragBy(await tile("local").locator(".rack-grip").boundingBox(), 40, 20);
+  await page.keyboard.type("echo went-local");
+  await page.keyboard.press("Enter");
+  await page.waitForFunction(() => document.querySelector('.rack-tile[data-key="local"] .xterm-rows').innerText.includes("went-local\n"));
+  assert.ok(!(await rows("h1")).includes("went-local"));
+
+  // A full-screen program with mouse reports in the host's tile, zoomed out.
+  await tile("h1").locator(".rack-body").click();
+  await page.keyboard.type("tui");
+  await page.keyboard.press("Enter");
+  await page.waitForFunction(() => document.querySelector('.rack-tile[data-key="h1"] .xterm-rows').innerText.includes("full screen"));
+  for (let i = 0; i < 3; i++) await page.locator(".rack-btn.out").click();
+  const z = parseInt(await page.locator(".rack-btn.zoom").textContent(), 10) / 100;
+  assert.ok(z < 0.6);
+  const id = await page.evaluate(() => [...window.__mock.sessions.values()].find((s) => s.tui).id);
+  const writes = () => page.evaluate((id) => window.__mock.writes.filter((w) => w.id === id).map((w) => w.data), id);
+  // Click the middle of column 30, row 5.
+  const at = await tile("h1").locator(".xterm-screen").evaluate((el, id) => {
+    const { rows, cols } = window.__mock.sizes[id];
+    const r = el.getBoundingClientRect();
+    const z = r.width / el.offsetWidth;
+    return { x: r.left + 29.5 * (el.offsetWidth / cols) * z, y: r.top + 4.5 * (el.offsetHeight / rows) * z };
+  }, id);
+  await page.mouse.click(at.x, at.y);
+  await page.waitForFunction((id) => window.__mock.writes.some((w) => w.id === id && w.data.startsWith("\x1b[<0;")), id);
+  assert.ok((await writes()).includes("\x1b[<0;30;5M"), JSON.stringify(await writes()));
+
+  // ⌘-scroll over the program zooms the rack and sends the program nothing.
+  const before = (await writes()).length;
+  await page.keyboard.down("Meta");
+  await page.mouse.wheel(0, -200);
+  await page.keyboard.up("Meta");
+  await page.waitForFunction((z) => parseInt(document.querySelector(".rack-btn.zoom").textContent, 10) / 100 > z, z);
+  await page.waitForTimeout(100);
+  assert.equal((await writes()).length, before, JSON.stringify((await writes()).slice(before)));
+};
+
+module.exports["dragging a floating pane gives it the keyboard"] = async (page) => {
+  await entry(page, "h1").click({ button: "right" });
+  await page.locator(".context-menu .menu-item", { hasText: "Open in Split Right" }).click();
+  await page.waitForFunction(() => document.querySelectorAll("#tiles .pane-view").length === 2);
+  await entry(page, "local").click({ button: "right" });
+  await page.locator(".context-menu .menu-item", { hasText: "Open in Floating Pane" }).click();
+  await page.locator("#floating-panes .pane-view.floating.focused").waitFor();
+  const float = page.locator(".pane-view.floating");
+  await page.waitForFunction(() => document.querySelector("#tiles .pane-view .xterm-rows")?.innerText.includes("192.0.2.30 $"));
+  for (const handle of [".pane-head", ".resize-grip"]) {
+    // Typing in the host's pane, then dragging the floating pane.
+    await page.locator("#tiles .pane-view .pane-main .xterm-screen").click({ position: { x: 10, y: 10 } });
+    assert.ok(await page.locator("#tiles .pane-view.focused").isVisible());
+    const box = await float.locator(handle).boundingBox();
+    const x = box.x + Math.min(30, box.width / 2);
+    await page.mouse.move(x, box.y + box.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(x + 30, box.y + box.height / 2 + 20, { steps: 4 });
+    await page.mouse.up();
+    assert.ok(await float.evaluate((el) => el.classList.contains("focused")));
+    const word = `float-${handle.slice(1)}`;
+    await page.keyboard.type(`echo ${word}`);
+    await page.keyboard.press("Enter");
+    await page.waitForFunction((w) => document.querySelector(".pane-view.floating .xterm-rows").innerText.includes(`${w}\n`), word);
+    assert.ok(!(await page.locator("#tiles .pane-view .xterm-rows").innerText()).includes(word));
+  }
+};

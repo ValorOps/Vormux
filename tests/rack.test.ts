@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { fitView, freeSlot, GAP, MAX_ZOOM, MIN_ZOOM, TILE_H, TILE_W, zoomAt } from "../src/rack-layout.ts";
+import { fitView, freeSlot, GAP, MAX_ZOOM, MIN_ZOOM, TILE_H, TILE_W, unzoom, zoomAt } from "../src/rack-layout.ts";
 
 test("new tiles fill rows of three and skip taken places", () => {
   const a = freeSlot([]);
@@ -39,4 +39,12 @@ test("fit shows every tile, centered, without enlarging past 100%", () => {
   assert.ok(many.x >= 47 && 2600 * many.z + many.x <= 1000 - 47);
   assert.ok(many.y >= 47 && 1600 * many.z + many.y <= 700 - 47);
   assert.equal(fitView([], 1000, 700).z, 1);
+});
+
+test("a pointer on a zoomed terminal maps back to its unzoomed spot", () => {
+  // At 50%, 40px right of the terminal's edge on screen is 80px into the terminal.
+  assert.equal(unzoom(140, 100, 0.5) - 100, 80);
+  assert.equal(unzoom(140, 100, 1), 140);
+  // Left of the edge stays left of it.
+  assert.equal(unzoom(90, 100, 0.5), 80);
 });

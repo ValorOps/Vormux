@@ -7,7 +7,7 @@
   let nextCb = 1;
   const sessions = new Map();
   let nextPty = 1;
-  const log = (window.__mock = { calls: [], notifications: [], awake: null, hosts: null, sessions });
+  const log = (window.__mock = { calls: [], writes: [], sizes: {}, notifications: [], awake: null, hosts: null, sessions });
 
   const state = {
     hosts: [
@@ -70,6 +70,11 @@
       // keeps the terminal in raw mode, and ^C quits it, ending the session.
       s.agent = args[0];
       out(s, `${args[0]} is ready\r\n> `);
+    } else if (prog === "tui") {
+      // A full-screen program that turns on SGR mouse reports, like vim with
+      // mouse=a. It keeps the terminal until it gets a "q".
+      s.tui = true;
+      out(s, "\x1b[?1049h\x1b[?1000h\x1b[?1006h\x1b[Hfull screen");
     } else if (prog === "exit") {
       s.alive = false;
       sessions.delete(s.id);
@@ -141,6 +146,15 @@
     pty_write({ id, data }) {
       const s = sessions.get(id);
       if (!s) throw "session not running";
+      log.writes.push({ id, data });
+      if (s.tui) {
+        if (data === "q") {
+          s.tui = false;
+          out(s, "\x1b[?1006l\x1b[?1000l\x1b[?1049l");
+          finish(s, 0);
+        }
+        return;
+      }
       for (const ch of data) {
         if (s.password) {
           if (ch === "\r") {
@@ -179,7 +193,9 @@
         }
       }
     },
-    pty_resize() {},
+    pty_resize({ id, rows, cols }) {
+      log.sizes[id] = { rows, cols };
+    },
     pty_input_mode({ id }) {
       const s = sessions.get(id);
       if (!s) return null;

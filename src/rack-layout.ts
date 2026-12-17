@@ -53,3 +53,14 @@ export function fitView(rects: Rect[], vw: number, vh: number, pad = 48): View {
   const z = clamp(Math.min((vw - 2 * pad) / (x1 - x0), (vh - 2 * pad) / (y1 - y0)), MIN_ZOOM, 1);
   return { x: (vw - (x1 - x0) * z) / 2 - x0 * z, y: (vh - (y1 - y0) * z) / 2 - y0 * z, z };
 }
+
+/**
+ * Where a pointer at `client` (viewport px) falls in an element's own,
+ * unzoomed CSS pixels, given the element's on-screen edge `origin` and the
+ * zoom `z`, as a viewport coordinate xterm.js can use unchanged: xterm
+ * subtracts the element's on-screen edge and divides by unzoomed cell sizes,
+ * so the distance from the edge has to be unzoomed first.
+ */
+export function unzoom(client: number, origin: number, z: number): number {
+  return origin + (client - origin) / z;
+}
