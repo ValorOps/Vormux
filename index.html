@@ -201,6 +201,22 @@
       </form>
     </dialog>
 
+    <dialog id="env-dialog">
+      <form id="env-form" method="dialog">
+        <h2 id="env-title">Environment</h2>
+        <p class="hint">Set for every new shell in this workspace. One per line, like a .env file. Use $NAME to build on what's already set, for example PATH=~/proj/bin:$PATH. Single quotes keep a value exactly as written.</p>
+        <textarea id="env-text" rows="8" placeholder="NODE_ENV=development&#10;AWS_PROFILE=staging&#10;PATH=~/proj/bin:$PATH" autocomplete="off" autocapitalize="off" spellcheck="false"></textarea>
+        <p id="env-error" class="error" hidden></p>
+        <p id="env-running" class="hint" hidden>The shell that's running now keeps its old variables. Restart it to use these, which ends whatever is running in it.</p>
+        <div class="actions">
+          <button type="button" id="env-cancel">Cancel</button>
+          <span class="spacer"></span>
+          <button type="button" id="env-restart" hidden>Save &amp; Restart Shell</button>
+          <button type="submit" class="primary">Save</button>
+        </div>
+      </form>
+    </dialog>
+
     <dialog id="tools-dialog">
       <form id="tools-form" method="dialog">
         <h2>Tools</h2>

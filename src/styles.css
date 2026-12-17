@@ -934,6 +934,26 @@ dialog fieldset .row label.check {
 #tools-dialog {
   width: 600px;
 }
+#env-dialog {
+  width: 520px;
+}
+#env-text {
+  box-sizing: border-box;
+  width: 100%;
+  padding: 8px;
+  border: 1px solid var(--border);
+  border-radius: 5px;
+  background: var(--bg);
+  color: var(--text);
+  font-family: var(--mono, ui-monospace, Menlo, monospace);
+  font-size: 12px;
+  line-height: 1.5;
+  resize: vertical;
+}
+#env-error {
+  margin-top: 6px;
+  white-space: pre-line;
+}
 .tool-row {
   display: flex;
   gap: 6px;

@@ -18,6 +18,8 @@ import { adoptSettings, applyAppearance, onSettingsChange, setSetting, settings 
 import { ACTIONS, actionFor, comboFor, comboLabel, hint, toolDigit, toolKeyLabel } from "./shortcuts";
 import { editNote, noteColor, noteFor, noteSummary, onNoteChange } from "./notes";
 import { Command, Palette } from "./palette";
+import { EnvDialog } from "./env-dialog";
+import { envCount } from "./workspace-env";
 import { Rack } from "./rack";
 import { allThemes } from "./themes";
 import { receive, send } from "./settings-sync";
@@ -587,6 +589,10 @@ function entryMenu(target: Target, x: number, y: number): void {
     });
   }
   if (target.kind === "host") items.push({ label: "Edit Host…", action: () => sidebar.editHost(target.host.id) });
+  if (target.kind === "local") {
+    const n = envCount(key);
+    items.push({ label: n ? `Environment Variables (${n})…` : "Environment Variables…", action: () => editEnv(target) });
+  }
   if (target.kind === "agent") {
     const a = target.agent;
     if (a.custom) {
@@ -605,6 +611,17 @@ function entryMenu(target: Target, x: number, y: number): void {
     items.push("-", { label: `Show in ${FILE_MANAGER}`, action: () => revealFolder(dir) }, { label: INFO_LABEL, action: () => folderInfo(dir) });
   }
   showMenu(x, y, items);
+}
+
+// ---- per-workspace environment variables ----
+
+const envDialog = new EnvDialog();
+
+/** Edit a local workspace's variables; offers to restart its shell if one runs. */
+function editEnv(target: Target): void {
+  const key = keyFor(target);
+  const running = workspaces.has(key);
+  envDialog.open(key, sidebar.localText(key)[0], running ? () => (close(key), open(target)) : null);
 }
 
 // ---- drawers (RKTTY-45) ----
@@ -959,6 +976,8 @@ function paletteCommands(): Command[] {
       );
     }
     out.push({ group: "Action", title: "End this session", run: () => close(ws.key) });
+    const wsTarget = ws.main.target;
+    if (wsTarget.kind === "local") out.push({ group: "Action", title: "Edit this workspace's environment variables…", run: () => editEnv(wsTarget) });
     const dir = folderOf(ws);
     if (dir) out.push({ group: "Action", title: `Show this folder in ${FILE_MANAGER}`, run: () => revealFolder(dir) });
   }

@@ -383,6 +383,35 @@ module.exports["workspaces stay listed with their folder after the shell ends"] 
   await entry(page, "local-2").waitFor({ state: "detached" });
 };
 
+module.exports["a workspace's environment variables go to its new shells"] = async (page) => {
+  const menuItem = (text) => page.locator(".context-menu .menu-item", { hasText: text });
+  await entry(page, "local").click({ button: "right" });
+  await menuItem("Environment Variables").click();
+  const dialog = page.locator("#env-dialog");
+  await dialog.waitFor();
+  // The shell is running, so restarting it is offered.
+  await page.locator("#env-restart").waitFor();
+  await page.locator("#env-text").fill("NODE_ENV=development\nbad line\nPATH=~/proj/bin:$PATH");
+  assert.match(await page.locator("#env-error").textContent(), /Line 2/);
+  await page.locator("#env-text").fill("NODE_ENV=development\nPATH=~/proj/bin:$PATH");
+  assert.equal(await page.locator("#env-error").isHidden(), true);
+  await page.locator("#env-restart").click();
+  await dialog.waitFor({ state: "hidden" });
+  await page.waitForFunction(() => window.__mock.lastSpawn?.env?.length === 2);
+  assert.deepEqual((await page.evaluate(() => window.__mock.lastSpawn)).env, [
+    ["NODE_ENV", "development"],
+    ["PATH", "~/proj/bin:$PATH"],
+  ]);
+  // The menu shows how many are set.
+  await entry(page, "local").click({ button: "right" });
+  await menuItem("Environment Variables (2)").waitFor();
+  await page.keyboard.press("Escape");
+  // Hosts don't get them.
+  await entry(page, "h1").click();
+  await page.waitForFunction(() => window.__mock.lastSpawn?.target);
+  assert.equal((await page.evaluate(() => window.__mock.lastSpawn)).env, null);
+};
+
 module.exports["reopens the last layout after a restart"] = async (page) => {
   await enter(page, "cd /Users/alex/code/vormux");
   await page.waitForFunction(() => document.querySelector('.host[data-id="local"] .host-name').textContent === "vormux");

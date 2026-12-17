@@ -11,6 +11,7 @@ import { BeatMonitor, BeatReading } from "./heartbeat";
 import { looksLikeSecretPrompt } from "./beat";
 import { isMac } from "./platform";
 import { agentKey } from "./agents";
+import { envFor } from "./workspace-env";
 
 export interface SessionEvents {
   /** The session's heartbeat changed. */
@@ -277,6 +278,8 @@ export class Session {
       persist: this.opts.persist && settings.keepSessions ? this.key : null,
       // The first start after launch shows the scrollback saved last time.
       restore: this.opts.persist && settings.reopenLast && gen === 1 ? this.key : null,
+      // The workspace's own variables (local shells only; read fresh each start).
+      env: sshTarget ? null : envFor(this.owner),
       rows: this.term.rows,
       cols: this.term.cols,
       onOutput,

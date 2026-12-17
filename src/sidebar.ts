@@ -9,6 +9,7 @@ import { Agent, AgentPrefs, KNOWN_AGENTS, agentById, agentKey, isAgentKey, listA
 
 export { folderName, tildify };
 import { noteFor, noteSummary, setNote, tintNote } from "./notes";
+import { setEnvText } from "./workspace-env";
 
 /** What the terminal is connected to: the local shell or a saved host. */
 export type Target =
@@ -348,7 +349,8 @@ export class Sidebar {
   }
 
   removeLocal(id: string): void {
-    setNote(id, ""); // its note goes with it
+    setNote(id, ""); // its note and variables go with it
+    setEnvText(id, "");
     this.folders.delete(id);
     this.extraLocals = this.extraLocals.filter((l) => l.id !== id);
     this.saveWorkspaces();
