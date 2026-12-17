@@ -11,6 +11,7 @@ import { ACTIONS, comboFor, comboLabel, comboOf, comboProblem, toolKeyLabel } fr
 import { DEFAULT_FONT, OS_NAME, isMac, isWindows } from "./platform";
 import type { Update } from "@tauri-apps/plugin-updater";
 import { findUpdate, installUpdate } from "./updates";
+import { DefaultTerminalStatus, NOT_INSTALLED, defaultTerminalStatus, setDefaultTerminal } from "./default-terminal";
 import { BUILT_IN, Theme, allThemes, importedThemes, parseThemeFile, saveImported } from "./themes";
 
 type Section = { id: string; title: string; build: (body: HTMLElement) => void };
@@ -257,52 +258,71 @@ export class SettingsPanel {
 
   /**
    * Mac: run scripts double-clicked in Finder and open ssh:// links in
-   * Vormux instead of Terminal (see default_terminal.rs).
+   * Vormux instead of Terminal (see default_terminal.rs). The row says where
+   * things stand (a badge), and after a click, plainly whether it worked.
    */
   private defaultTerminal(g: HTMLElement): void {
-    const state = document.createElement("small");
+    const hint = document.createElement("small");
+    const result = document.createElement("small");
+    result.className = "dt-result";
+    result.setAttribute("role", "status");
+    result.hidden = true;
     const label = document.createElement("span");
     label.className = "settings-label";
     label.textContent = "Make Vormux my default terminal app";
-    label.append(state);
+    label.append(hint, result);
+    const badge = document.createElement("span");
+    badge.className = "dt-badge";
     const act = document.createElement("button");
     act.type = "button";
     act.className = "settings-button";
     act.textContent = "Make Default";
     act.disabled = true;
+    const controls = document.createElement("span");
+    controls.className = "dt-controls";
+    controls.append(badge, act);
     const r = document.createElement("div");
     r.className = "settings-row";
-    r.append(label, act);
+    r.append(label, controls);
     g.append(r);
-    const about = "Scripts you double-click in Finder and ssh:// links open in Vormux.";
     let isDefault = false;
-    const refresh = async (note = "") => {
-      try {
-        const st = await invoke<{ supported: boolean; installed: boolean; isDefault: boolean }>("default_terminal_status");
-        isDefault = st.isDefault;
-        act.textContent = isDefault ? "Give Back to Terminal" : "Make Default";
-        act.disabled = !st.installed;
-        state.textContent =
-          note ||
-          (!st.installed
-            ? `${about} Open Vormux from your Applications folder to turn this on.`
-            : isDefault
-              ? "Vormux is your default terminal app. Scripts you double-click in Finder and ssh:// links open here."
-              : `${about} Terminal opens them now.`);
-      } catch {
-        state.textContent = `${about} Not available in this build.`;
-      }
+    const show = (st: DefaultTerminalStatus) => {
+      isDefault = st.isDefault;
+      badge.textContent = isDefault ? "✓ Default" : "Not default";
+      badge.classList.toggle("on", isDefault);
+      badge.hidden = !st.installed;
+      act.textContent = isDefault ? "Give Back to Terminal" : "Make Default";
+      act.disabled = !st.installed;
+      hint.textContent = !st.installed
+        ? NOT_INSTALLED
+        : isDefault
+          ? "Scripts you double-click in Finder and ssh:// links open in Vormux."
+          : "Scripts you double-click in Finder and ssh:// links open in Terminal now. This sends them to Vormux.";
     };
+    const say = (text: string, ok: boolean) => {
+      result.textContent = text;
+      result.classList.toggle("ok", ok);
+      result.classList.toggle("err", !ok);
+      result.hidden = false;
+    };
+    defaultTerminalStatus().then(show, () => {
+      hint.textContent = "Not available in this build.";
+      badge.hidden = true;
+    });
     act.addEventListener("click", async () => {
+      const want = !isDefault;
       act.disabled = true;
+      act.textContent = "Working…";
+      result.hidden = true;
       try {
-        await invoke("default_terminal_set", { on: !isDefault });
-        await refresh();
+        const { status, message } = await setDefaultTerminal(want);
+        show(status);
+        say(message, true);
       } catch (err) {
-        await refresh(`That didn't work: ${String(err)}`);
+        say(err instanceof Error ? err.message : String(err), false);
+        await defaultTerminalStatus().then(show, () => (act.disabled = false));
       }
     });
-    void refresh();
   }
 
   /** Windows: which shell new local sessions start (RKTTY-10). */

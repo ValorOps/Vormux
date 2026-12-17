@@ -171,11 +171,30 @@ pub fn status(bundle_id: &str) -> Status {
     }
 }
 
-/// Make Vormux the handler (`on`), or give the handlers back to Terminal.
-pub fn set_default(bundle_id: &str, on: bool) -> Result<(), String> {
+/// Make Vormux the handler (`on`), or give the handlers back to Terminal,
+/// then read the setting back so the caller can say whether it took.
+/// Launch Services can take a moment to report a change, so look for up to
+/// two seconds before giving up.
+pub fn set_default(bundle_id: &str, on: bool) -> Result<Status, String> {
     #[cfg(target_os = "macos")]
     {
-        macos::set_default(bundle_id, on)
+        macos::set_default(bundle_id, on)?;
+        let mut now = status(bundle_id);
+        for _ in 0..20 {
+            if now.is_default == on {
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(100));
+            now = status(bundle_id);
+        }
+        if now.is_default != on {
+            return Err(if on {
+                "macOS accepted the change but still opens scripts and ssh:// links in another app. Try again, or log out and back in.".into()
+            } else {
+                "macOS accepted the change but still lists Vormux as the handler. Try again in a moment.".into()
+            });
+        }
+        Ok(now)
     }
     #[cfg(not(target_os = "macos"))]
     {
