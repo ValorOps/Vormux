@@ -239,6 +239,7 @@ export class SettingsPanel {
       row("Blink", "", toggle(settings.cursorBlink, (v) => setSetting("cursorBlink", v))),
     );
     if (isWindows) this.shellPicker(b);
+    if (isMac) this.defaultTerminal(group(b, "Default Terminal"));
     const k = group(b, "Behavior");
     k.append(
       row("Scrollback", "Lines kept per terminal", number(settings.scrollback, 1000, 200000, 1000, (v) => setSetting("scrollback", v), "lines")),
@@ -252,6 +253,56 @@ export class SettingsPanel {
     if (isMac) {
       k.append(row("Use Option as Meta", "For Emacs and shell word movement; turns off typing special characters with Option", toggle(settings.optionAsMeta, (v) => setSetting("optionAsMeta", v))));
     }
+  }
+
+  /**
+   * Mac: run scripts double-clicked in Finder and open ssh:// links in
+   * Vormux instead of Terminal (see default_terminal.rs).
+   */
+  private defaultTerminal(g: HTMLElement): void {
+    const state = document.createElement("small");
+    const label = document.createElement("span");
+    label.className = "settings-label";
+    label.textContent = "Make Vormux my default terminal app";
+    label.append(state);
+    const act = document.createElement("button");
+    act.type = "button";
+    act.className = "settings-button";
+    act.textContent = "Make Default";
+    act.disabled = true;
+    const r = document.createElement("div");
+    r.className = "settings-row";
+    r.append(label, act);
+    g.append(r);
+    const about = "Scripts you double-click in Finder and ssh:// links open in Vormux.";
+    let isDefault = false;
+    const refresh = async (note = "") => {
+      try {
+        const st = await invoke<{ supported: boolean; installed: boolean; isDefault: boolean }>("default_terminal_status");
+        isDefault = st.isDefault;
+        act.textContent = isDefault ? "Give Back to Terminal" : "Make Default";
+        act.disabled = !st.installed;
+        state.textContent =
+          note ||
+          (!st.installed
+            ? `${about} Open Vormux from your Applications folder to turn this on.`
+            : isDefault
+              ? "Vormux is your default terminal app. Scripts you double-click in Finder and ssh:// links open here."
+              : `${about} Terminal opens them now.`);
+      } catch {
+        state.textContent = `${about} Not available in this build.`;
+      }
+    };
+    act.addEventListener("click", async () => {
+      act.disabled = true;
+      try {
+        await invoke("default_terminal_set", { on: !isDefault });
+        await refresh();
+      } catch (err) {
+        await refresh(`That didn't work: ${String(err)}`);
+      }
+    });
+    void refresh();
   }
 
   /** Windows: which shell new local sessions start (RKTTY-10). */

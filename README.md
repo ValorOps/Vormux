@@ -42,6 +42,7 @@ Status: early development, version 0.1.1, for macOS and Windows. Download it fro
 - [Sticky notes](#sticky-notes)
 - [Picking up where you left off](#picking-up-where-you-left-off)
 - [Finder and Get Info](#finder-and-get-info)
+- [Default terminal app](#default-terminal-app)
 - [Settings and themes](#settings-and-themes)
 - [Keyboard shortcuts](#keyboard-shortcuts)
 - [Where your data lives](#where-your-data-lives)
@@ -210,12 +211,16 @@ Right-click a host or workspace and choose **Add Note…** to pin a sticky note 
 
 Hover a pane's title bar for two more buttons. The folder button opens the shell's current folder in Finder. The **i** button opens Finder's Get Info window for that folder; the first time, macOS asks whether Vormux may control Finder. On a remote host's pane there's no Finder button, and **i** shows the host's address, user, port, connection and status. Right-clicking a workspace in the sidebar offers **Show in Finder** and **Get Info** too.
 
+## Default terminal app
+
+Settings > Terminal > **Make Vormux my default terminal app** hands Vormux what Terminal opens on a Mac: scripts you double-click in Finder (Unix executables and `.command` files) and `ssh://` links. A script runs in a new workspace in its own folder, and the pane stays open with its output when it finishes. An `ssh://` link to a host in your sidebar opens that host; any other link opens a new workspace running `ssh`. Links can only name a plain host, user and port, so a link can't slip ssh options or commands in. **Give Back to Terminal** undoes it. It works from the installed app, not from `npm run tauri dev`. Windows has no equivalent yet: its default terminal setting only lists apps that implement Windows Terminal's console handoff.
+
 ## Settings and themes
 
 The gear at the top right of the sidebar (or **⌘,**) opens Settings in its own window, so you can move it aside and watch themes and fonts change live in the main window (Esc or ⌘W closes it):
 
 - **Appearance:** 21 themes (Vormux Charcoal, Dracula, Nord, Catppuccin Latte/Frappé/Macchiato/Mocha, Tokyo Night, Gruvbox Dark/Light, Solarized Dark/Light, One Dark, Rosé Pine/Moon/Dawn, and Vormux's own Midnight Hairline, Ember Den, Indigo Grid, Void Emerald and Paper Mono), following macOS light and dark with a theme for each, importing iTerm2 (`.itermcolors`) and Ghostty theme files, accent color and sidebar frost.
-- **Terminal:** font, size, line height, cursor, scrollback, copy on select, Option as Meta.
+- **Terminal:** font, size, line height, cursor, scrollback, copy on select, Option as Meta, and **Make Vormux my default terminal app** (see below).
 - **Heartbeat:** when the line turns amber and red, the sidebar glow, and which events need you.
 - **Remote Hosts:** default user and command tracking for new hosts, import from `~/.ssh/config`.
 - **Workspaces:** reopen where you left off, keep sessions running after quitting (and end the kept ones), and whether new shells start at home or in the current folder.
