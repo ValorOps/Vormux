@@ -126,7 +126,11 @@ function paintOwnLine(s: Session, r: BeatReading): void {
 // ---- panes ----
 
 const paneEvents: PaneEvents = {
-  onFocus: (p) => focusPane(p, false),
+  onFocus: (p, giveKeyboard) => {
+    focusPane(p, false);
+    // After the click's own default action, which would take focus back.
+    if (giveKeyboard) setTimeout(() => p.ws?.main.focus());
+  },
   onClose: (p) => closePane(p),
   onSplit: (p, dir) => {
     focusPane(p, false);
@@ -874,7 +878,10 @@ setSidebarCollapsed(localStorage.getItem(SIDEBAR_KEY) === "1");
 let rackPanes: [PaneView, string][] = [];
 
 const rack = new Rack(document.getElementById("rack")!, {
-  onFocus: (key) => rackFocus(key, false),
+  onFocus: (key, giveKeyboard) => {
+    rackFocus(key, false);
+    if (giveKeyboard) setTimeout(() => workspaces.get(key)?.main.focus());
+  },
   onOpen: (key) => closeRack(key),
   onDone: () => closeRack(),
   onResize: (key) => workspaces.get(key)?.main.refit(),

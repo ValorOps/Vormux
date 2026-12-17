@@ -23,7 +23,12 @@ export interface Workspace {
 
 export interface PaneEvents {
   /** Clicked or typed into: becomes the pane the sidebar opens things in. */
-  onFocus: (p: PaneView) => void;
+  /**
+   * The pane was clicked. `giveKeyboard` is set when the click wasn't in a
+   * terminal or a button (the title bar, a floating pane's resize corner),
+   * which doesn't move keyboard focus on its own.
+   */
+  onFocus: (p: PaneView, giveKeyboard: boolean) => void;
   onClose: (p: PaneView) => void;
   onSplit: (p: PaneView, dir: SplitDir) => void;
   /** Float a tiled pane, or put a floating one back in the tiles. */
@@ -137,7 +142,18 @@ export class PaneView {
     }
     this.body.append(this.mainEl, this.drawerEls.right, this.drawerEls.bottom);
     this.el.append(this.header, this.body);
-    this.el.addEventListener("mousedown", () => events.onFocus(this), true);
+    // Without giving it the keyboard, dragging a floating pane by its title bar
+    // or corner made it look focused while typing still went to the terminal
+    // clicked before, maybe on another host.
+    this.el.addEventListener(
+      "mousedown",
+      (e) => {
+        const t = e.target instanceof Element ? e.target : null;
+        const own = !!t?.closest(".term, button, .pane-note");
+        events.onFocus(this, !own && !this.el.contains(document.activeElement));
+      },
+      true,
+    );
   }
 
   /** Show a workspace here, sending the one that was here to the background. */

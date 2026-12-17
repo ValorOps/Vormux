@@ -4,7 +4,7 @@
 // zoom are remembered.
 
 import { type BeatReading, paintLine } from "./heartbeat";
-import { clamp, fitView, freeSlot, MAX_ZOOM, MIN_H, MIN_W, MIN_ZOOM, type Rect, snap, type View, zoomAt } from "./rack-layout";
+import { clamp, fitView, freeSlot, MAX_ZOOM, MIN_H, MIN_W, MIN_ZOOM, type Rect, snap, unzoom, type View, zoomAt } from "./rack-layout";
 
 interface Saved {
   open: boolean;
@@ -33,8 +33,12 @@ function loadSaved(): Saved {
 }
 
 export interface RackEvents {
-  /** A tile was clicked: it becomes the current session. */
-  onFocus: (key: string) => void;
+  /**
+   * A tile was clicked: it becomes the current session. `giveKeyboard` is set
+   * when the click wasn't in the terminal itself (the title bar or the resize
+   * corner), which doesn't move keyboard focus on its own.
+   */
+  onFocus: (key: string, giveKeyboard: boolean) => void;
   /** Double-click on a tile's title: show that session in the panes. */
   onOpen: (key: string) => void;
   /** The Done button. */
@@ -99,7 +103,10 @@ export class Rack {
     top.textContent = "Rack View";
     this.el.append(this.board, this.empty, top, bar);
 
-    // Pinch or ⌘-scroll zooms; scrolling outside a terminal pans.
+    // Pinch or ⌘-scroll zooms; scrolling outside a terminal pans. In the
+    // capture phase, so a zoom over a terminal never reaches xterm.js: in a
+    // full-screen program it would turn into arrow keys or mouse reports.
+    // Plain scrolling over a terminal is left to the terminal.
     this.el.addEventListener(
       "wheel",
       (e) => {
@@ -107,6 +114,7 @@ export class Rack {
         if (e.ctrlKey || e.metaKey) {
           const box = this.el.getBoundingClientRect();
           this.setView(zoomAt(this.view, Math.exp(-e.deltaY * 0.01), e.clientX - box.left, e.clientY - box.top));
+          e.stopPropagation();
         } else if (!inTerminal) {
           this.setView({ ...this.view, x: this.view.x - e.deltaX, y: this.view.y - e.deltaY });
         } else {
@@ -114,8 +122,9 @@ export class Rack {
         }
         e.preventDefault();
       },
-      { passive: false },
+      { passive: false, capture: true },
     );
+    this.unzoomPointer();
     // Dragging the background pans.
     this.el.addEventListener("mousedown", (e) => {
       if (e.button !== 0 || (e.target !== this.el && e.target !== this.board)) return;
@@ -142,6 +151,38 @@ export class Rack {
     };
     window.addEventListener("mousemove", onMove);
     window.addEventListener("mouseup", onUp);
+  }
+
+  /**
+   * The board is zoomed with CSS scale(), but xterm.js works out which cell
+   * the mouse is over from unscaled cell sizes, so at any zoom but 100% clicks,
+   * selections and mouse reports landed on the wrong cell. Before xterm.js
+   * sees a mouse event over a tile's terminal (or during a drag that started
+   * in one), its clientX/clientY are moved to where the point would be at 100%.
+   */
+  private unzoomPointer(): void {
+    let dragging: Element | null = null;
+    const fix = (e: MouseEvent) => {
+      // Not while a tile is being moved (its drag reads the real position), nor
+      // for a zoom gesture, which the rack handles itself.
+      if (!this.isOpen || this.view.z === 1 || this.el.classList.contains("dragging")) return;
+      if (e instanceof WheelEvent && (e.ctrlKey || e.metaKey)) return;
+      const over = e.target instanceof Element ? e.target.closest(".rack-body .xterm") : null;
+      const xt = over ?? dragging;
+      if (e.type === "mousedown") dragging = over;
+      const screen = xt?.querySelector(".xterm-screen");
+      if (!screen) return;
+      const r = screen.getBoundingClientRect();
+      const z = this.view.z;
+      const x = unzoom(e.clientX, r.left, z);
+      const y = unzoom(e.clientY, r.top, z);
+      Object.defineProperty(e, "clientX", { value: x });
+      Object.defineProperty(e, "clientY", { value: y });
+    };
+    for (const type of ["mousedown", "mousemove", "mouseup", "click", "dblclick", "auxclick", "contextmenu", "wheel"]) {
+      window.addEventListener(type, fix as EventListener, true);
+    }
+    window.addEventListener("mouseup", () => (dragging = null));
   }
 
   /** Whether the rack was open when the app last closed. */
@@ -205,7 +246,18 @@ export class Rack {
     body.append(term);
     this.sizes.observe(body);
 
-    el.addEventListener("mousedown", () => this.events.onFocus(key), true);
+    // A click in the terminal moves keyboard focus there by itself. The title
+    // bar and the resize corner start a drag, which keeps focus where it was,
+    // so without this the tile looked focused while typing still went to the
+    // terminal clicked before, maybe on another host.
+    el.addEventListener(
+      "mousedown",
+      (e) => {
+        const inTerminal = e.target instanceof Element && !!e.target.closest(".rack-body");
+        this.events.onFocus(key, !inTerminal && !el.contains(document.activeElement));
+      },
+      true,
+    );
     head.addEventListener("dblclick", () => this.events.onOpen(key));
     head.addEventListener("mousedown", (e) => {
       if (e.button !== 0) return;
