@@ -11,6 +11,7 @@ mod pty;
 mod shell_integration;
 mod ssh_config;
 mod tmux;
+mod vscode;
 
 use keep_awake::KeepAwake;
 use pty::PtyState;
@@ -253,6 +254,22 @@ fn reveal_folder(path: String) -> Result<(), String> {
     platform::open(&p.to_string_lossy())
 }
 
+/// Open a pane's folder in VS Code. Fails with vscode::NOT_INSTALLED when
+/// it can't be found.
+#[tauri::command]
+async fn open_in_vscode(path: String) -> Result<(), String> {
+    let p = checked_folder(&path)?;
+    tauri::async_runtime::spawn_blocking(move || vscode::open(&p))
+        .await
+        .map_err(|e| e.to_string())?
+}
+
+/// Is VS Code installed? Panes show "Open in VS Code" only when it is.
+#[tauri::command]
+async fn vscode_installed() -> bool {
+    tauri::async_runtime::spawn_blocking(vscode::installed).await.unwrap_or(false)
+}
+
 /// Show Finder's Get Info window (macOS) or the Properties dialog (Windows)
 /// for a pane's folder.
 #[tauri::command]
@@ -366,6 +383,8 @@ pub fn run() {
             open_settings,
             reveal_folder,
             folder_info,
+            open_in_vscode,
+            vscode_installed,
             project_tasks,
             project_tools,
             default_terminal_status,
