@@ -326,9 +326,10 @@ fn default_terminal_status(app: AppHandle) -> default_terminal::Status {
 }
 
 /// Settings > Terminal: make Vormux the default terminal app (`on`), or give
-/// scripts and ssh links back to Terminal.
+/// scripts and ssh links back to Terminal. Returns the setting as it is now.
+/// Async so the read-back wait (up to two seconds) runs off the main thread.
 #[tauri::command]
-fn default_terminal_set(app: AppHandle, on: bool) -> Result<(), String> {
+async fn default_terminal_set(app: AppHandle, on: bool) -> Result<default_terminal::Status, String> {
     default_terminal::set_default(&app.config().identifier, on)
 }
 

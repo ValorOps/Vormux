@@ -30,6 +30,7 @@ import { isAgentKey } from "./agents";
 import { watchForUpdates } from "./updates";
 import { ProjectFiles, Task, projectTasks, toolsLine } from "./project";
 import { confirmTask } from "./task-trust";
+import { DefaultTerminalStatus, NOT_INSTALLED, defaultTerminalStatus, setDefaultTerminal } from "./default-terminal";
 
 const tilesEl = document.getElementById("tiles")!;
 const floatingLayer = document.getElementById("floating-panes")!;
@@ -533,6 +534,41 @@ function openRequested(r: OpenRequest): void {
   open({ kind: "local", id, name });
 }
 
+/** What macOS last said about the default terminal app, for ⌘K's wording. */
+let defaultTerm: DefaultTerminalStatus | null = null;
+if (isMac) defaultTerminalStatus().then((st) => (defaultTerm = st), () => {});
+
+/** ⌘K: make Vormux the default terminal app, or give it back, and say how it went. */
+async function toggleDefaultTerminal(): Promise<void> {
+  try {
+    const st = await defaultTerminalStatus();
+    if (!st.installed) return toast(NOT_INSTALLED, false);
+    const { status, message } = await setDefaultTerminal(!st.isDefault);
+    defaultTerm = status;
+    toast(message, true);
+  } catch (err) {
+    toast(err instanceof Error ? err.message : String(err), false);
+    defaultTerminalStatus().then((st) => (defaultTerm = st), () => {});
+  }
+}
+
+let toastTimer: number | undefined;
+/** A short message at the bottom of the window that goes away on its own. */
+function toast(text: string, ok: boolean): void {
+  let el = document.getElementById("toast");
+  if (!el) {
+    el = document.createElement("div");
+    el.id = "toast";
+    el.setAttribute("role", "status");
+    document.body.append(el);
+  }
+  el.textContent = `${ok ? "✓ " : ""}${text}`;
+  el.className = ok ? "ok" : "err";
+  el.hidden = false;
+  window.clearTimeout(toastTimer);
+  toastTimer = window.setTimeout(() => (el!.hidden = true), ok ? 4000 : 8000);
+}
+
 /** Open everything that's waiting (each request is handed over once). */
 function openRequests(): void {
   invoke<OpenRequest[]>("open_requests_take")
@@ -1004,6 +1040,13 @@ function paletteCommands(): Command[] {
     { group: "Action", title: "Edit tools…", run: click("tools-btn") },
     { group: "Action", title: "Keep Awake: next mode", run: click("awake-btn") },
   );
+  if (isMac) {
+    out.push({
+      group: "Action",
+      title: defaultTerm?.isDefault ? "Give scripts and ssh:// links back to Terminal" : "Make Vormux my default terminal app",
+      run: () => void toggleDefaultTerminal(),
+    });
+  }
   const ws = current;
   if (ws) {
     const pane = ws.pane;

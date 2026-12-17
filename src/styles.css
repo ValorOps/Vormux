@@ -1805,6 +1805,56 @@ body:not(.has-vscode) .pane-btn.vscode {
   color: var(--down);
 }
 
+/* Settings > Terminal > Default Terminal: where it stands, and what a click did. */
+.dt-controls {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+}
+.dt-badge {
+  font-size: 11px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  color: var(--muted);
+  border: 1px solid rgb(var(--fg-rgb) / 0.12);
+  white-space: nowrap;
+}
+.dt-badge.on {
+  color: var(--up);
+  border-color: color-mix(in srgb, var(--up) 45%, transparent);
+  background: color-mix(in srgb, var(--up) 14%, transparent);
+}
+.settings-label small.dt-result.ok {
+  color: var(--up);
+}
+.settings-label small.dt-result.err {
+  color: var(--down);
+}
+
+/* A short message at the bottom of the main window (the ⌘K default terminal action). */
+#toast {
+  position: fixed;
+  left: 50%;
+  bottom: 28px;
+  transform: translateX(-50%);
+  z-index: 1000;
+  max-width: min(520px, 80vw);
+  padding: 8px 14px;
+  border-radius: 8px;
+  font-size: 12px;
+  color: var(--text);
+  background: var(--panel-raised);
+  border: 1px solid rgb(var(--fg-rgb) / 0.14);
+  box-shadow: 0 6px 24px rgb(0 0 0 / 0.35);
+}
+#toast.ok {
+  border-color: color-mix(in srgb, var(--up) 55%, transparent);
+}
+#toast.err {
+  border-color: color-mix(in srgb, var(--down) 55%, transparent);
+}
+
 /* ---- rack view (RKTTY-51): every open session as a tile on a board ---- */
 
 #rack {
