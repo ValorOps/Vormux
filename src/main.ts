@@ -978,18 +978,17 @@ window.addEventListener(
     const action = actionFor(e);
     // While the palette is open only its own shortcut works (it closes it).
     if (palette.isOpen && action !== "palette") return;
-    if (action) {
-      actions[action]?.();
-    } else if (toolDigit(e)) {
-      // ⌘⌥1–9 (Ctrl+Shift+1–9 on Windows): tool floats.
-      const tool = toolForKey(tools, toolDigit(e));
-      if (!tool) return;
-      toggleTool(tool);
-    } else {
-      return;
-    }
+    // ⌘⌥1–9 (Ctrl+Shift+1–9 on Windows): tool floats.
+    const tool = !action && toolDigit(e) ? toolForKey(tools, toolDigit(e)) : null;
+    if (!action && !tool) return;
     e.preventDefault();
     e.stopPropagation();
+    // Held down, the key repeats, but the shortcut runs once: holding the
+    // split shortcut used to open shell after shell. The repeats don't reach
+    // the terminal either.
+    if (e.repeat) return;
+    if (action) actions[action]?.();
+    else if (tool) toggleTool(tool);
   },
   true,
 );
