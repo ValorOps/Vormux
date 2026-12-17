@@ -40,6 +40,9 @@ export const KNOWN_AGENTS: readonly Agent[] = [
   { id: "kimi", name: "Kimi Code", command: "kimi" },
   { id: "kiro-cli", name: "Kiro CLI", command: "kiro-cli" },
   { id: "cline", name: "Cline CLI", command: "cline" },
+  { id: "junie", name: "Junie CLI", command: "junie" },
+  { id: "openhands", name: "OpenHands CLI", command: "openhands" },
+  { id: "qodercli", name: "Qoder CLI", command: "qodercli" },
 ];
 
 /** The sidebar key for an agent's session ("agent:claude"). */
