@@ -105,6 +105,18 @@ pub fn backdrop(window: &tauri::WebviewWindow) -> &'static str {
     }
 }
 
+/// Windows' build number, for xterm.js's ConPTY handling; None elsewhere.
+pub fn windows_build() -> Option<u32> {
+    #[cfg(windows)]
+    {
+        Some(win::build_number()).filter(|&b| b > 0)
+    }
+    #[cfg(not(windows))]
+    {
+        None
+    }
+}
+
 #[cfg(windows)]
 mod win {
     use std::ffi::OsStr;

@@ -12,9 +12,9 @@ import { KeepAwake } from "./awake";
 import { Tool, ToolsDialog, loadTools, saveTools, toolForKey } from "./tools";
 import { ImportDialog } from "./importer";
 import { hostLabel } from "./hosts";
-import { PaneEvents, PaneView, SIDES, SavedTile, Side, SplitDir, Tiles, Workspace, makeFloating, parking, unfloat } from "./panes";
+import { PaneEvents, PaneView, SIDES, SavedTile, Side, SplitDir, Tiles, Workspace, keepInside, makeFloating, parking, unfloat } from "./panes";
 import { MenuItem, showInfo, showMenu } from "./menu";
-import { adoptSettings, applyAppearance, onSettingsChange, setSetting, settings } from "./settings";
+import { adoptSettings, applyAppearance, onSettingsChange, setSetting, settings, setWindowsBuild } from "./settings";
 import { ACTIONS, actionFor, comboFor, comboLabel, hint, toolDigit, toolKeyLabel } from "./shortcuts";
 import { editNote, noteColor, noteFor, noteSummary, onNoteChange } from "./notes";
 import { Command, Palette } from "./palette";
@@ -1252,6 +1252,8 @@ function restoreState(): boolean {
     makeFloating(p, floatingLayer, floatingPanes.length);
     floatingPanes.push(p);
     Object.assign(p.el.style, { left: f.left, top: f.top, width: f.width, height: f.height });
+    // Saved on a bigger display, maybe.
+    keepInside(p, floatingLayer);
     fill(p, f.ws);
   }
   for (const key of st.background ?? []) {
@@ -1307,6 +1309,16 @@ if ("__TAURI_INTERNALS__" in window) {
     () => {},
   );
 }
+// Windows: tell every terminal it runs on ConPTY, and which build.
+if (isWindows && "__TAURI_INTERNALS__" in window) {
+  invoke<number | null>("windows_build").then(
+    (build) => {
+      setWindowsBuild(build);
+      applySettings();
+    },
+    () => {},
+  );
+}
 
 // ---- the rest of the app ----
 
@@ -1337,6 +1349,10 @@ function observe(p: PaneView): void {
 }
 for (const p of tiles.panes()) observe(p);
 resized.observe(floatBody);
+// Floating panes stay reachable when the window shrinks.
+new ResizeObserver(() => {
+  for (const p of floatingPanes) keepInside(p, floatingLayer);
+}).observe(floatingLayer);
 
 // Host sidebar: clicking an entry switches the terminal to it.
 const sidebar = new Sidebar({

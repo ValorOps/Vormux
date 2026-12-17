@@ -56,3 +56,21 @@ module.exports = {
     await s.getByText("Not available on Windows yet").waitFor();
   },
 };
+
+module.exports["windows: terminals know they run on ConPTY"] = async (page) => {
+  const rows = () => page.locator(".pane-view.focused .pane-main .xterm-rows").innerText();
+  await page.locator(".pane-view.focused .pane-main .xterm-helper-textarea").focus();
+  await page.keyboard.type("seq 80");
+  await page.keyboard.press("Enter");
+  await page.waitForFunction(() => document.querySelector(".pane-view.focused .xterm-rows").innerText.includes("line 80"));
+  await page.setViewportSize({ width: 1000, height: 360 });
+  await page.waitForTimeout(300);
+  const top = (await rows()).split("\n")[0];
+  assert.match(top, /^line \d+$/);
+  await page.setViewportSize({ width: 1000, height: 640 });
+  await page.waitForTimeout(300);
+  // ConPTY redraws the screen itself after a resize, so xterm.js must not
+  // pull old lines back into view when the window gets taller: they stay in
+  // the scrollback and blank lines are added below.
+  assert.equal((await rows()).split("\n")[0], top);
+};
