@@ -29,6 +29,7 @@ use tauri::{AppHandle, Manager, RunEvent, State, WindowEvent};
 /// we registered with `.manage()` and passes a reference in. `AppHandle` is
 /// injected the same way; the reader thread keeps a clone of it.
 #[tauri::command]
+#[allow(clippy::too_many_arguments)]
 fn pty_spawn(
     app: AppHandle,
     state: State<PtyState>,
@@ -37,6 +38,7 @@ fn pty_spawn(
     cwd: Option<String>,
     persist: Option<String>,
     restore: Option<String>,
+    env: Option<Vec<(String, String)>>,
     rows: u16,
     cols: u16,
     on_output: Channel<InvokeResponseBody>,
@@ -55,6 +57,7 @@ fn pty_spawn(
         cwd.as_deref(),
         persist.as_deref(),
         restore.as_deref(),
+        env.as_deref().unwrap_or_default(),
         rows,
         cols,
         on_output,

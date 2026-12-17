@@ -284,6 +284,7 @@ pub fn spawn_session(
     cwd: Option<&str>,
     persist: Option<&str>,
     restore: Option<&str>,
+    env: &[(String, String)],
     rows: u16,
     cols: u16,
     on_output: Channel<InvokeResponseBody>,
@@ -306,6 +307,21 @@ pub fn spawn_session(
     // input as ASCII and mangles UTF-8 (accents, box-drawing, emoji).
     if cfg!(not(windows)) && std::env::var_os("LANG").is_none() {
         cmd.env("LANG", "en_US.UTF-8");
+    }
+    // The workspace's own variables, for local shells only: ssh would need
+    // the server to accept them (AcceptEnv), so hosts don't get them.
+    if target.is_none() {
+        let mut set: Vec<(String, String)> = Vec::new();
+        for (name, value) in env {
+            if !valid_env_name(name) || value.contains('\0') {
+                continue;
+            }
+            let v = expand_env(value, |k| {
+                set.iter().rev().find(|(n, _)| n == k).map(|(_, v)| v.clone()).or_else(|| std::env::var(k).ok())
+            });
+            cmd.env(name, &v);
+            set.push((name.clone(), v));
+        }
     }
     // Start in the folder asked for (a scratch shell opens where the current
     // session is), if it still exists; otherwise in home.
@@ -363,6 +379,55 @@ pub fn spawn_session(
     let input = spawn_writer(pair.master.take_writer()?);
 
     Ok((PtySession { input, backend: Backend::Pty { master: pair.master, child } }, false))
+}
+
+/// A name a shell accepts as a variable: letters, digits and _, not starting with a digit.
+fn valid_env_name(name: &str) -> bool {
+    let mut chars = name.chars();
+    chars.next().is_some_and(|c| c == '_' || c.is_ascii_alphabetic()) && chars.all(|c| c == '_' || c.is_ascii_alphanumeric())
+}
+
+/// Expand `$NAME`, `${NAME}` and a leading `~` in a workspace variable's
+/// value; `$$` is a plain `$`. Unknown names expand to nothing, as in a shell.
+fn expand_env(value: &str, lookup: impl Fn(&str) -> Option<String>) -> String {
+    let mut out = String::with_capacity(value.len());
+    let mut rest = value;
+    if let Some(home) = platform::home_dir().filter(|_| rest == "~" || rest.starts_with("~/")) {
+        out.push_str(&home.to_string_lossy());
+        rest = &rest[1..];
+    }
+    let mut chars = rest.char_indices().peekable();
+    while let Some((_, c)) = chars.next() {
+        if c != '$' {
+            out.push(c);
+            continue;
+        }
+        match chars.peek().copied() {
+            Some((_, '$')) => {
+                chars.next();
+                out.push('$');
+            }
+            Some((j, '{')) => match rest[j + 1..].find('}') {
+                Some(end) if valid_env_name(&rest[j + 1..j + 1 + end]) => {
+                    out.push_str(&lookup(&rest[j + 1..j + 1 + end]).unwrap_or_default());
+                    let stop = j + 1 + end;
+                    while chars.peek().is_some_and(|(k, _)| *k <= stop) {
+                        chars.next();
+                    }
+                }
+                _ => out.push('$'),
+            },
+            Some((j, n)) if n == '_' || n.is_ascii_alphabetic() => {
+                let len = rest[j..].find(|ch: char| ch != '_' && !ch.is_ascii_alphanumeric()).unwrap_or(rest.len() - j);
+                out.push_str(&lookup(&rest[j..j + len]).unwrap_or_default());
+                while chars.peek().is_some_and(|(k, _)| *k < j + len) {
+                    chars.next();
+                }
+            }
+            _ => out.push('$'),
+        }
+    }
+    out
 }
 
 /// The scrollback saved for the workspace `restore` names, if any.
@@ -611,6 +676,38 @@ pub fn shutdown(state: &PtyState) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn expand(v: &str) -> String {
+        expand_env(v, |k| match k {
+            "PATH" => Some("/usr/bin:/bin".into()),
+            "PROJ" => Some("/work/proj".into()),
+            _ => None,
+        })
+    }
+
+    #[test]
+    fn workspace_env_values_expand() {
+        assert_eq!(expand("plain"), "plain");
+        assert_eq!(expand("$PROJ/bin:$PATH"), "/work/proj/bin:/usr/bin:/bin");
+        assert_eq!(expand("${PROJ}_x"), "/work/proj_x");
+        assert_eq!(expand("a$UNSET-b"), "a-b");
+        assert_eq!(expand("$$5 and $"), "$5 and $");
+        assert_eq!(expand("${not closed"), "${not closed");
+        assert_eq!(expand("price: $9"), "price: $9");
+        if let Some(home) = platform::home_dir() {
+            assert_eq!(expand("~/bin"), format!("{}/bin", home.to_string_lossy()));
+        }
+        assert_eq!(expand("a~b"), "a~b");
+    }
+
+    #[test]
+    fn workspace_env_names() {
+        assert!(valid_env_name("NODE_ENV"));
+        assert!(valid_env_name("_x1"));
+        assert!(!valid_env_name("1X"));
+        assert!(!valid_env_name("MY-VAR"));
+        assert!(!valid_env_name(""));
+    }
 
     fn argv(t: &SshTarget) -> Vec<String> {
         command_for(Some(t), None, None)

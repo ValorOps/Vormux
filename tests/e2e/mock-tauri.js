@@ -105,9 +105,9 @@
       delete all[key];
       localStorage.setItem("mock.scrollback", JSON.stringify(all));
     },
-    pty_spawn({ target, shell, onOutput, onExit, command, cwd, persist, restore }) {
+    pty_spawn({ target, shell, onOutput, onExit, command, cwd, persist, restore, env }) {
       const id = nextPty++;
-      log.lastSpawn = { target, shell, cwd };
+      log.lastSpawn = { target, shell, cwd, env };
       // Scrollback saved before the "restart", shown before a fresh shell's output.
       const savedText = restore && !(persist && tmuxOn() && kept().includes(persist)) ? JSON.parse(localStorage.getItem("mock.scrollback") ?? "{}")[restore] : null;
       if (savedText) setTimeout(() => send(onOutput, Array.from(enc.encode(savedText + "\r\n[restored]\r\n"))), 5);
