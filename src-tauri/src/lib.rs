@@ -49,7 +49,7 @@ fn pty_spawn(
     // straight away, its reader thread would otherwise look for the entry
     // before we insert it, and the dead session would never be reaped.
     let mut map = state.sessions.lock().map_err(|e| e.to_string())?;
-    let (session, reattached) = pty::spawn_session(
+    let (session, reattached, paste_known) = pty::spawn_session(
         app,
         id,
         target.as_ref(),
@@ -66,7 +66,7 @@ fn pty_spawn(
     .map_err(|e| e.to_string())?;
     let kept = matches!(session.backend, pty::Backend::Tmux(_));
     map.insert(id, session);
-    Ok(pty::Spawned { id, reattached, kept })
+    Ok(pty::Spawned { id, reattached, kept, paste_known })
 }
 
 /// Save a workspace's recent scrollback, to show again after a restart.

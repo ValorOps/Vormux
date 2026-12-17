@@ -70,6 +70,14 @@
       // keeps the terminal in raw mode, and ^C quits it, ending the session.
       s.agent = args[0];
       out(s, `${args[0]} is ready\r\n> `);
+    } else if (prog === "bpaste") {
+      // A line editor turning on bracketed paste, as zsh and bash do.
+      out(s, "\x1b[?2004h");
+      finish(s, 0);
+    } else if (prog === "query") {
+      // Terminal queries: device attributes, status, cursor position.
+      out(s, "\x1b[c\x1b[>c\x1b[5n\x1b[6n");
+      finish(s, 0);
     } else if (prog === "tui") {
       // A full-screen program that turns on SGR mouse reports, like vim with
       // mouse=a. It keeps the terminal until it gets a "q".
@@ -147,6 +155,9 @@
       const s = sessions.get(id);
       if (!s) throw "session not running";
       log.writes.push({ id, data });
+      // Escape sequences (terminal replies, bracketed paste marks) aren't
+      // echoed: echoing a reply would read as a new query.
+      data = data.replace(/\x1b\[[\d;?>]*[~a-zA-Z]/g, "");
       if (s.tui) {
         if (data === "q") {
           s.tui = false;
