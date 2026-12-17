@@ -1,4 +1,5 @@
 mod agents;
+mod default_terminal;
 mod hosts;
 mod keep_awake;
 mod migrate;
@@ -298,6 +299,26 @@ fn open_issue_page() -> Result<(), String> {
     platform::open(URL)
 }
 
+/// Settings > Terminal: is Vormux the Mac's default terminal app?
+#[tauri::command]
+fn default_terminal_status(app: AppHandle) -> default_terminal::Status {
+    default_terminal::status(&app.config().identifier)
+}
+
+/// Settings > Terminal: make Vormux the default terminal app (`on`), or give
+/// scripts and ssh links back to Terminal.
+#[tauri::command]
+fn default_terminal_set(app: AppHandle, on: bool) -> Result<(), String> {
+    default_terminal::set_default(&app.config().identifier, on)
+}
+
+/// Scripts and ssh links Finder or a browser asked Vormux to open, oldest
+/// first. Taking them empties the queue, so each one opens once.
+#[tauri::command]
+fn open_requests_take(queue: State<default_terminal::OpenQueue>) -> Vec<default_terminal::OpenRequest> {
+    queue.0.lock().map(|mut q| std::mem::take(&mut *q)).unwrap_or_default()
+}
+
 // Shared entry point. `main.rs` calls `run()` on desktop; keeping the app in
 // a library crate is the Tauri 2 convention so mobile targets can reuse it.
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
@@ -314,6 +335,7 @@ pub fn run() {
         // Register app-wide state; any command can ask for it via State<PtyState>.
         .manage(PtyState::default())
         .manage(KeepAwake::default())
+        .manage(default_terminal::OpenQueue::default())
         // The see-through backdrop behind the sidebar (vibrancy or Mica).
         .setup(|app| {
             let backdrop = app.get_webview_window("main").map_or("none", |w| platform::backdrop(&w));
@@ -345,7 +367,10 @@ pub fn run() {
             reveal_folder,
             folder_info,
             project_tasks,
-            project_tools
+            project_tools,
+            default_terminal_status,
+            default_terminal_set,
+            open_requests_take
         ])
         // `generate_context!` reads tauri.conf.json at compile time.
         .build(tauri::generate_context!())
@@ -365,6 +390,25 @@ pub fn run() {
                 }
                 pty::shutdown(&app.state::<PtyState>());
                 let _ = app.state::<KeepAwake>().set(false);
+            }
+            // A script double-clicked in Finder or an ssh:// link, when Vormux
+            // is the default terminal app. Queue it for the window, which may
+            // still be starting, and tell it there's something to open.
+            #[cfg(target_os = "macos")]
+            RunEvent::Opened { urls } => {
+                use tauri::Emitter;
+                let found: Vec<_> = urls.iter().filter_map(default_terminal::request_for).collect();
+                if found.is_empty() {
+                    return;
+                }
+                if let Ok(mut q) = app.state::<default_terminal::OpenQueue>().0.lock() {
+                    q.extend(found);
+                }
+                if let Some(w) = app.get_webview_window("main") {
+                    let _ = w.unminimize();
+                    let _ = w.set_focus();
+                }
+                let _ = app.emit_to("main", "open-requests", ());
             }
             RunEvent::Exit => {
                 pty::shutdown(&app.state::<PtyState>());

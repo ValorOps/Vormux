@@ -1,5 +1,6 @@
 import "./migrate";
 import { invoke } from "@tauri-apps/api/core";
+import { listen } from "@tauri-apps/api/event";
 import "@xterm/xterm/css/xterm.css";
 import { Sidebar, Target, tildify } from "./sidebar";
 import { StatusPoller } from "./status";
@@ -460,6 +461,43 @@ function newLocal(where: Where = "here"): void {
     sidebar.setFolder(id, from.commands.cwd);
   }
   open({ kind: "local", id, name }, where);
+}
+
+// ---- default terminal app (Settings > Terminal, macOS) ----
+
+/** A script double-clicked in Finder or an ssh:// link (default_terminal.rs). */
+type OpenRequest =
+  | { kind: "run"; path: string; folder: string; name: string; command: string }
+  | { kind: "ssh"; host: string; user: string; port: number; command: string };
+
+/**
+ * Open what Finder or a link handed Vormux: a saved host when the link is to
+ * one (so it gets its heartbeat and layout), otherwise a new local shell
+ * that runs the script in its folder, or runs ssh.
+ */
+function openRequested(r: OpenRequest): void {
+  if (r.kind === "ssh") {
+    const saved = sidebar
+      .getHosts()
+      .find((h) => h.host.toLowerCase() === r.host.toLowerCase() && (!r.user || h.user === r.user) && (!r.port || (h.port || 22) === r.port));
+    if (saved) return open({ kind: "host", host: saved });
+  }
+  const taken = new Set([...sidebar.localIds(), ...workspaces.keys()]);
+  let n = 1;
+  while (taken.has(`local-open-${n}`)) n++;
+  const id = `local-open-${n}`;
+  const name = r.kind === "run" ? r.name : `ssh ${r.user ? `${r.user}@` : ""}${r.host}`;
+  sidebar.addLocal(id, name);
+  if (r.kind === "run") sidebar.setFolder(id, r.folder);
+  taskCommands.set(id, r.command);
+  open({ kind: "local", id, name });
+}
+
+/** Open everything that's waiting (each request is handed over once). */
+function openRequests(): void {
+  invoke<OpenRequest[]>("open_requests_take")
+    .then((rs) => rs.forEach(openRequested))
+    .catch(() => {});
 }
 
 // ---- project tasks (⌘K) and tool versions (title bars) ----
@@ -1258,7 +1296,14 @@ invoke("pty_kill_all")
     if (!ok && !focusedPane.ws) open({ kind: "local" });
     restored = true;
     if (settings.reopenLast && rack.wasOpen) openRack();
+    // A double-click in Finder may have launched Vormux: open what it asked for.
+    openRequests();
   });
+// …and anything that arrives later. Before the layout is back, the call above
+// picks it up instead.
+listen("open-requests", () => {
+  if (restored) openRequests();
+}).catch(() => {});
 
 // Offer new versions from GitHub Releases (Settings > About).
 watchForUpdates();
