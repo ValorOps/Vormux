@@ -146,6 +146,20 @@ export class Palette {
     this.input.focus();
   }
 
+  /** Swap in new commands while open (ones that arrived late, like a
+   * project's tasks), keeping what's typed and the highlighted entry. */
+  update(commands: Command[]): void {
+    if (this.el.hidden) return;
+    const active = this.shown[this.index];
+    this.commands = commands;
+    this.render();
+    const keep = active ? this.shown.findIndex((c) => c.group === active.group && c.title === active.title) : -1;
+    if (keep >= 0 && keep !== this.index) {
+      this.index = keep;
+      this.paintActive();
+    }
+  }
+
   close(): void {
     if (this.el.hidden) return;
     this.el.hidden = true;

@@ -4,6 +4,7 @@ mod keep_awake;
 mod migrate;
 mod platform;
 mod probe;
+mod project;
 mod scrollback;
 mod pty;
 mod shell_integration;
@@ -224,6 +225,26 @@ fn checked_folder(path: &str) -> Result<std::path::PathBuf, String> {
     Ok(p)
 }
 
+/// What ⌘K can run in a pane's folder: its project's mise tasks, just
+/// recipes, make targets and package.json scripts (see project.rs).
+#[tauri::command]
+async fn project_tasks(path: String) -> Result<project::Project, String> {
+    let p = checked_folder(&path)?;
+    tauri::async_runtime::spawn_blocking(move || project::load(&p))
+        .await
+        .map_err(|e| e.to_string())
+}
+
+/// The tool versions mise sets up in a pane's folder, as mise's JSON, for
+/// the pane's title bar. None outside a mise project.
+#[tauri::command]
+async fn project_tools(path: String) -> Result<Option<String>, String> {
+    let p = checked_folder(&path)?;
+    tauri::async_runtime::spawn_blocking(move || project::tools(&p))
+        .await
+        .map_err(|e| e.to_string())
+}
+
 /// Open a pane's folder in Finder or File Explorer.
 #[tauri::command]
 fn reveal_folder(path: String) -> Result<(), String> {
@@ -322,7 +343,9 @@ pub fn run() {
             open_issue_page,
             open_settings,
             reveal_folder,
-            folder_info
+            folder_info,
+            project_tasks,
+            project_tools
         ])
         // `generate_context!` reads tauri.conf.json at compile time.
         .build(tauri::generate_context!())

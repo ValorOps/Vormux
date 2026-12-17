@@ -128,9 +128,9 @@ pub fn find_in(names: &[String], dirs: &[PathBuf]) -> Vec<String> {
         .collect()
 }
 
-/// Which of `names` are installed: on the login shell's PATH, this app's
-/// PATH, or in the usual install folders.
-pub fn find(names: &[String]) -> Vec<String> {
+/// Where to look for installed programs: the login shell's PATH, this app's
+/// PATH, then the usual install folders.
+fn search_dirs() -> Vec<PathBuf> {
     let mut dirs: Vec<PathBuf> = Vec::new();
     for path in [login_path(), std::env::var("PATH").ok()].into_iter().flatten() {
         dirs.extend(std::env::split_paths(&path));
@@ -138,7 +138,32 @@ pub fn find(names: &[String]) -> Vec<String> {
     dirs.extend(usual_folders());
     let mut seen = std::collections::HashSet::new();
     dirs.retain(|d| d.is_absolute() && seen.insert(d.clone()));
-    find_in(names, &dirs)
+    dirs
+}
+
+/// Which of `names` are installed: on the login shell's PATH, this app's
+/// PATH, or in the usual install folders.
+pub fn find(names: &[String]) -> Vec<String> {
+    find_in(names, &search_dirs())
+}
+
+/// The full path of an installed program, for running it ourselves (mise,
+/// for project tasks). The folders are worked out once per run of Vormux,
+/// since asking the login shell takes a moment.
+pub fn which(name: &str) -> Option<PathBuf> {
+    static DIRS: std::sync::OnceLock<Vec<PathBuf>> = std::sync::OnceLock::new();
+    if !valid_name(name) {
+        return None;
+    }
+    let dirs = DIRS.get_or_init(search_dirs);
+    dirs.iter().find_map(|d| {
+        if cfg!(windows) {
+            ["exe", "cmd", "bat", "com"].iter().map(|ext| d.join(format!("{name}.{ext}"))).find(|p| p.is_file())
+        } else {
+            let p = d.join(name);
+            executable(&p).then_some(p)
+        }
+    })
 }
 
 #[cfg(test)]

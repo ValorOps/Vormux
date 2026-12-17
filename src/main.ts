@@ -25,11 +25,25 @@ import { getCurrentWindow } from "@tauri-apps/api/window";
 import { FILE_MANAGER, INFO_LABEL, THIS_COMPUTER, isMac, isWindows } from "./platform";
 import { isAgentKey } from "./agents";
 import { watchForUpdates } from "./updates";
+import { ProjectFiles, Task, projectTasks, toolsLine } from "./project";
+import { confirmTask } from "./task-trust";
 
 const tilesEl = document.getElementById("tiles")!;
 const floatingLayer = document.getElementById("floating-panes")!;
 const floatEl = document.getElementById("float")!;
 const floatBody = document.getElementById("float-body")!;
+
+// Project tasks and tool versions (see "project tasks" below). Up here so
+// they exist before the first workspace starts.
+/** Commands for tasks started from ⌘K, by workspace key, until their shell starts. */
+const taskCommands = new Map<string, string>();
+/** What ⌘K offers to run in each folder, from the last look. */
+const projects = new Map<string, { at: number; root: string; tasks: Task[] }>();
+const PROJECT_FRESH_MS = 10_000;
+/** Tool versions mise sets up in each folder, for title bars ("" for none). */
+const toolVersions = new Map<string, { at: number; line: string }>();
+const TOOLS_FRESH_MS = 20_000;
+const toolsAsked = new Set<string>();
 
 /** Open workspaces by sidebar id ("local", "local-2" or a host id). */
 const workspaces = new Map<string, Workspace>();
@@ -231,7 +245,8 @@ function getWorkspace(target: Target): Workspace {
         persist: true,
         // An agent runs in its own shell. Off Windows the shell hands over to
         // it (exec), so quitting the agent ends the session like closing it.
-        command: target.kind === "agent" ? (isWindows ? target.agent.command : `exec ${target.agent.command}`) : undefined,
+        // A project task from ⌘K is typed at the new shell's first prompt.
+        command: target.kind === "agent" ? (isWindows ? target.agent.command : `exec ${target.agent.command}`) : taskCommands.get(key),
       }),
       drawers: {},
       open: { bottom: false, right: false },
@@ -239,6 +254,8 @@ function getWorkspace(target: Target): Workspace {
       pane: null,
     };
     workspaces.set(key, ws);
+    // Only this run of Vormux types it: reopened after a quit, the pane is a plain shell.
+    taskCommands.delete(key);
   } else if (!ws.main.running) {
     // Reconnecting after the session ended: pick up any edit to the host.
     ws.main.target = target;
@@ -443,6 +460,70 @@ function newLocal(where: Where = "here"): void {
     sidebar.setFolder(id, from.commands.cwd);
   }
   open({ kind: "local", id, name }, where);
+}
+
+// ---- project tasks (⌘K) and tool versions (title bars) ----
+// Ideas from mise (https://mise.jdx.dev): see project.ts and project.rs.
+
+/** Look (again) at the project around `dir`; resolves true if its tasks changed. */
+async function loadProject(dir: string): Promise<boolean> {
+  const before = projects.get(dir);
+  if (before && performance.now() - before.at < PROJECT_FRESH_MS) return false;
+  try {
+    const p = await invoke<ProjectFiles>("project_tasks", { path: dir });
+    const tasks = projectTasks(p);
+    projects.set(dir, { at: performance.now(), root: p.root, tasks });
+    return JSON.stringify(tasks) !== JSON.stringify(before?.tasks ?? []);
+  } catch {
+    return false;
+  }
+}
+
+/** The local folder ⌘K's tasks are for: the current workspace's, if it's on this computer. */
+function taskFolder(): string {
+  return current && current.main.target.kind !== "host" ? folderOf(current) : "";
+}
+
+/**
+ * Run a project task in a new local shell, split off the current pane, in
+ * the project's folder. The first time for a folder, ask first.
+ */
+function runTask(root: string, task: Task): void {
+  const back = current?.main;
+  confirmTask(root, task, () => {
+    const taken = new Set([...sidebar.localIds(), ...workspaces.keys()]);
+    let n = 1;
+    while (taken.has(`local-task-${n}`)) n++;
+    const id = `local-task-${n}`;
+    sidebar.addLocal(id, `${task.name} (${task.runner})`);
+    sidebar.setFolder(id, root);
+    taskCommands.set(id, task.command);
+    open({ kind: "local", id, name: `${task.name} (${task.runner})` }, "right");
+  }, () => back?.focus());
+}
+
+/** The home folder a path is under ("/Users/dillan"), or "". */
+function homeOf(path: string): string {
+  return /^\/(?:Users|home)\/[^/]+/.exec(path)?.[0] ?? /^[A-Za-z]:\\Users\\[^\\]+/i.exec(path)?.[0] ?? "";
+}
+
+/** The tool line for `dir`, looking it up in the background when it's stale. */
+function toolsFor(dir: string): string {
+  if (!settings.projectTools || !dir) return "";
+  const known = toolVersions.get(dir);
+  if ((!known || performance.now() - known.at > TOOLS_FRESH_MS) && !toolsAsked.has(dir)) {
+    toolsAsked.add(dir);
+    invoke<string | null>("project_tools", { path: dir })
+      .then(
+        (json) => toolVersions.set(dir, { at: performance.now(), line: json ? toolsLine(json, homeOf(dir)) : "" }),
+        () => toolVersions.set(dir, { at: performance.now(), line: "" }),
+      )
+      .finally(() => {
+        toolsAsked.delete(dir);
+        paintTitles();
+      });
+  }
+  return known?.line ?? "";
 }
 
 /** Right-click on a sidebar entry. */
@@ -843,6 +924,13 @@ function paletteCommands(): Command[] {
     const dir = folderOf(ws);
     if (dir) out.push({ group: "Action", title: `Show this folder in ${FILE_MANAGER}`, run: () => revealFolder(dir) });
   }
+  const dir = taskFolder();
+  const project = dir ? projects.get(dir) : undefined;
+  if (project) {
+    for (const t of project.tasks) {
+      out.push({ group: "Task", title: t.name, detail: [t.description, t.command].filter(Boolean).join(" · "), run: () => runTask(project.root, t) });
+    }
+  }
   for (const t of tools) {
     out.push({ group: "Tool", title: t.name, detail: t.command, keys: t.key ? toolKeyLabel(t.key) : "", run: () => toggleTool(t) });
   }
@@ -859,6 +947,9 @@ function togglePalette(): void {
   if (palette.isOpen) return palette.close();
   const back = focused?.visible ? focused : current?.main;
   palette.open(paletteCommands(), () => back?.focus());
+  // A project's tasks show up as soon as they're read (usually at once).
+  const dir = taskFolder();
+  if (dir) void loadProject(dir).then((changed) => changed && palette.update(paletteCommands()));
 }
 
 // ---- title bars ----
@@ -893,7 +984,9 @@ function titleOf(s: Session): [string, string] {
   // An agent's pane is named after the agent, not "exec claude".
   const name = s.target.kind === "agent" ? s.name : s.running && c.phase === "running" && c.command ? c.command : idle;
   const where = s.target.kind === "host" ? hostLabel(s.target.host) : c.cwd ? tildify(c.cwd) : "";
-  return [name, where];
+  // The project's tools from mise: "~/app · node 24.1 · python 3.12".
+  const tools = s.target.kind === "host" ? "" : toolsFor(c.cwd);
+  return [name, [where, tools].filter(Boolean).join(" · ")];
 }
 
 function paintTitles(): void {

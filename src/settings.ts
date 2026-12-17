@@ -47,6 +47,8 @@ export interface Settings {
   /** Keep sessions running after quitting, in tmux on this Mac (RKTTY-11). */
   keepSessions: boolean;
   newShellIn: "home" | "current";
+  /** Show the tool versions mise sets up (node 24, python 3.12) on local panes' title bars. */
+  projectTools: boolean;
   // About
   /** Look for a new version on GitHub now and then, and offer to install it. */
   checkUpdates: boolean;
@@ -83,6 +85,7 @@ export const DEFAULTS: Settings = {
   reopenLast: true,
   keepSessions: true,
   newShellIn: "home",
+  projectTools: true,
   checkUpdates: true,
   keys: {},
 };

@@ -653,6 +653,48 @@ module.exports["command palette jumps to hosts, themes and actions"] = async (pa
   await page.locator("#palette").waitFor({ state: "hidden" });
 };
 
+module.exports["project tasks run from the palette, after a trust prompt"] = async (page) => {
+  // Outside a project, the palette has no tasks.
+  await page.waitForTimeout(200);
+  await page.keyboard.press("Meta+k");
+  await page.keyboard.type("build");
+  await page.waitForTimeout(100);
+  assert.equal(await page.locator(".palette-item .palette-group", { hasText: "Task" }).count(), 0);
+  await page.keyboard.press("Escape");
+  await enter(page, "cd /Users/alex/app");
+  // mise's tools for the folder are on the title bar; global ones aren't.
+  await page.waitForFunction(() => document.querySelector(".pane-view.focused .pane-detail").textContent === "~/app · node 24.1");
+  const panes = () => page.locator("#tiles .pane-view").count();
+  const pick = async (query) => {
+    await page.keyboard.press("Meta+k");
+    await page.keyboard.type(query);
+    await page.waitForFunction((q) => document.querySelector(".palette-item.active .palette-title")?.textContent === q, query);
+    assert.equal(await page.locator(".palette-item.active .palette-group").textContent(), "Task");
+    await page.keyboard.press("Enter");
+  };
+  // The first task from a folder asks; Cancel runs nothing.
+  await pick("lint");
+  const dialog = page.locator("#trust-dialog");
+  await dialog.waitFor();
+  assert.equal(await page.locator("#trust-command").textContent(), "make lint");
+  assert.equal(await page.locator("#trust-where").textContent(), "From Makefile in ~/app");
+  await page.locator("#trust-cancel").click();
+  await dialog.waitFor({ state: "hidden" });
+  assert.equal(await panes(), 1);
+  // Trusting the folder runs it in a new pane split off this one.
+  await pick("build");
+  await dialog.waitFor();
+  assert.equal(await page.locator("#trust-command").textContent(), "mise run build");
+  await page.locator("#trust-always").click();
+  await page.waitForFunction(() => document.querySelectorAll("#tiles .pane-view").length === 2);
+  await page.waitForFunction(() => document.querySelector(".pane-view.focused .term:not([hidden]) .xterm-rows").innerText.includes("mise run build"));
+  assert.deepEqual(await page.evaluate(() => JSON.parse(localStorage.getItem("vormux.trustedTaskFolders"))), ["/Users/alex/app"]);
+  // After that, the folder's tasks run without asking.
+  await pick("lint");
+  await page.waitForFunction(() => document.querySelectorAll("#tiles .pane-view").length === 3);
+  assert.ok(await dialog.isHidden());
+};
+
 module.exports["shortcuts can be remapped in settings"] = async (page) => {
   const s = await openSettings(page, "key");
   await s.locator(".settings-tab", { hasText: "Shortcuts" }).click();
