@@ -1160,3 +1160,38 @@ module.exports["dragging a floating pane gives it the keyboard"] = async (page) 
     assert.ok(!(await page.locator("#tiles .pane-view .xterm-rows").innerText()).includes(word));
   }
 };
+
+module.exports["kept sessions: one reply per terminal query, and paste mode comes back"] = async (page) => {
+  const writes = () => page.evaluate(() => window.__mock.writes.map((w) => w.data).join(""));
+  const replies = /\x1b\[\?[\d;]*c|\x1b\[>[\d;]*c|\x1b\[0n|\x1b\[\d+;\d+R/g;
+  // A plain session: xterm.js answers the queries itself.
+  await enter(page, "query");
+  await page.waitForFunction(() => window.__mock.writes.some((w) => w.data.includes("\x1b[0n")));
+  assert.equal((await writes()).match(replies).length, 4, JSON.stringify(await writes()));
+
+  // A kept session: tmux answers them, so xterm.js stays quiet.
+  await page.evaluate(() => localStorage.setItem("mock.tmux", "1"));
+  await page.reload();
+  await page.waitForSelector(".term:not([hidden]) .xterm");
+  await page.waitForFunction(() => document.querySelector(".pane-view.focused .term:not([hidden]) .xterm-rows")?.innerText.includes("$"));
+  await enter(page, "query");
+  await enter(page, "echo after-query");
+  await page.waitForFunction(() => document.querySelector(".pane-view.focused .term:not([hidden]) .xterm-rows").innerText.includes("after-query\n"));
+  assert.equal((await writes()).match(replies), null, JSON.stringify(await writes()));
+
+  // The shell turns on bracketed paste; Vormux quits and picks the session
+  // back up from a tmux too old to report the mode. A paste is still bracketed.
+  await enter(page, "bpaste");
+  await page.waitForFunction(() => localStorage.getItem("vormux.modes.local") === "true");
+  await page.waitForTimeout(600);
+  await page.reload();
+  await page.waitForFunction(() => document.querySelector(".pane-view.focused .term:not([hidden]) .xterm-rows")?.innerText.includes("kept-scrollback"));
+  await page.waitForFunction(() => window.__mock.calls.includes("pty_resize"));
+  await page.locator(".pane-view.focused .pane-main .term:not([hidden]) .xterm-helper-textarea").evaluate((ta) => {
+    const dt = new DataTransfer();
+    dt.setData("text/plain", "one\ntwo");
+    ta.dispatchEvent(new ClipboardEvent("paste", { clipboardData: dt, bubbles: true, cancelable: true }));
+  });
+  await page.waitForFunction(() => window.__mock.writes.some((w) => w.data.includes("one")));
+  assert.ok((await writes()).includes("\x1b[200~one\rtwo\x1b[201~"), JSON.stringify(await writes()));
+};

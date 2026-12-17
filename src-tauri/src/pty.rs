@@ -51,6 +51,9 @@ pub struct Spawned {
     pub reattached: bool,
     /// The session will keep running after the app quits.
     pub kept: bool,
+    /// Reattached, and tmux could say whether bracketed paste is on (see
+    /// tmux::Started). False otherwise.
+    pub paste_known: bool,
 }
 
 /// A session's id: a small number handed to the frontend by `pty_spawn` and
@@ -289,7 +292,7 @@ pub fn spawn_session(
     cols: u16,
     on_output: Channel<InvokeResponseBody>,
     on_exit: Channel<Option<u32>>,
-) -> anyhow::Result<(PtySession, bool)> {
+) -> anyhow::Result<(PtySession, bool, bool)> {
     let data_dir = app.path().app_data_dir().ok();
     let mut cmd = command_for(target, shell_choice, data_dir.as_deref())?;
 
@@ -347,7 +350,7 @@ pub fn spawn_session(
                 }
                 spawn_tmux_reader(app, id, started.stdout, on_output, on_exit);
                 let input = spawn_tmux_writer(started.control.writer());
-                return Ok((PtySession { input, backend: Backend::Tmux(started.control) }, started.reattached));
+                return Ok((PtySession { input, backend: Backend::Tmux(started.control) }, started.reattached, started.paste_known));
             }
             // tmux wouldn't start: run on a plain PTY as before.
             Err(err) => eprintln!("tmux unavailable, session won't be kept: {err}"),
@@ -378,7 +381,7 @@ pub fn spawn_session(
     spawn_reader(app, id, reader, on_output, on_exit);
     let input = spawn_writer(pair.master.take_writer()?);
 
-    Ok((PtySession { input, backend: Backend::Pty { master: pair.master, child } }, false))
+    Ok((PtySession { input, backend: Backend::Pty { master: pair.master, child } }, false, false))
 }
 
 /// A name a shell accepts as a variable: letters, digits and _, not starting with a digit.

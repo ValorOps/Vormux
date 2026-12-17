@@ -155,6 +155,25 @@ export class Session {
       target.kind === "host",
     );
 
+    // In a kept session tmux answers the terminal queries it knows (device
+    // attributes, status and cursor position) and still passes them on. If
+    // xterm.js answered too, the program would get a second reply it never
+    // asked for, which can show up as stray input at the prompt. So here only
+    // tmux answers them. Matched in the parser, never by filtering input.
+    const tmuxAnswers = (params: (number | number[])[], ...ok: number[]) =>
+      this.kept && (params.length === 0 || (params.length === 1 && ok.includes(params[0] as number)));
+    this.term.parser.registerCsiHandler({ final: "c" }, (p) => tmuxAnswers(p, 0)); // DA1
+    this.term.parser.registerCsiHandler({ prefix: ">", final: "c" }, (p) => tmuxAnswers(p, 0)); // DA2
+    this.term.parser.registerCsiHandler({ final: "n" }, (p) => this.kept && p.length === 1 && (p[0] === 5 || p[0] === 6)); // DSR, CPR
+    // Remember whether bracketed paste is on, for picking a kept session back
+    // up with a tmux too old to say (see restoreModes).
+    const modeChanged = () => {
+      if (this.kept) queueMicrotask(() => this.rememberModes());
+      return false; // xterm.js still handles it
+    };
+    this.term.parser.registerCsiHandler({ prefix: "?", final: "h" }, modeChanged);
+    this.term.parser.registerCsiHandler({ prefix: "?", final: "l" }, modeChanged);
+
     // Keystrokes (and pastes) go to this session's PTY as-is.
     this.term.onData((data) => {
       if (this.ptyId === null) return;
@@ -190,6 +209,25 @@ export class Session {
 
   focus(): void {
     this.term.focus();
+  }
+
+  private get modesKey(): string {
+    return `vormux.modes.${this.key}`;
+  }
+
+  private rememberModes(): void {
+    const paste = this.term.modes.bracketedPasteMode;
+    if (localStorage.getItem(this.modesKey) !== String(paste)) localStorage.setItem(this.modesKey, String(paste));
+  }
+
+  /**
+   * Picking a kept session back up: tmux 3.7 and later say whether the
+   * program had bracketed paste on, and that is already in the replayed
+   * screen. Older ones can't, so use what this terminal last saw. Without it
+   * a multi-line paste at a reattached prompt could run line by line.
+   */
+  private restoreModes(pasteKnown: boolean): void {
+    if (!pasteKnown && localStorage.getItem(this.modesKey) === "true") this.term.write("\x1b[?2004h");
   }
 
   /** Type the pending command (once), when the shell is ready for it. */
@@ -270,7 +308,7 @@ export class Session {
             integration: target.host.shellIntegration,
           }
         : null;
-    invoke<number | { id: number; reattached: boolean; kept: boolean }>("pty_spawn", {
+    invoke<number | { id: number; reattached: boolean; kept: boolean; pasteKnown?: boolean }>("pty_spawn", {
       target: sshTarget,
       // Windows: the local shell picked in Settings (ignored elsewhere).
       shell: settings.windowsShell,
@@ -290,6 +328,9 @@ export class Session {
         this.kept = typeof r !== "number" && r.kept;
         // Picked up from last time: it's mid-flight, so nothing gets typed into it.
         if (typeof r !== "number" && r.reattached) this.pending = "";
+        if (gen === this.generation && typeof r !== "number" && r.reattached) this.restoreModes(!!r.pasteKnown);
+        if (this.kept) this.rememberModes();
+        else localStorage.removeItem(this.modesKey);
         if (gen !== this.generation) {
           // Closed while starting: don't leave the shell running unseen.
           void invoke("pty_kill", { id });

@@ -192,24 +192,102 @@ fn query(path: &Path, name: &str, format: &str) -> Option<String> {
     out.status.success().then(|| String::from_utf8_lossy(&out.stdout).trim_end().to_string())
 }
 
+/// The pane state `replay` reads, in one `display-message`. `|` separates
+/// the fields because some are empty: `bracket_paste_flag` and
+/// `pane_private_modes` only exist from tmux 3.7, and older versions print
+/// nothing for a name they don't know.
+const STATE_FORMAT: &str = "#{alternate_on}|#{cursor_x}|#{cursor_y}|#{keypad_cursor_flag}|#{keypad_flag}|\
+#{mouse_standard_flag}|#{mouse_button_flag}|#{mouse_all_flag}|#{mouse_utf8_flag}|#{mouse_sgr_flag}|\
+#{cursor_flag}|#{wrap_flag}|#{insert_flag}|#{bracket_paste_flag}|#{pane_private_modes}";
+
+/// A pane's screen and input state, from `STATE_FORMAT`.
+#[derive(Debug, Default, PartialEq)]
+struct PaneState {
+    alternate: bool,
+    cursor_x: usize,
+    cursor_y: usize,
+    /// The terminal modes to switch on (or off) in a fresh terminal so it
+    /// behaves like the pane: arrow keys, keypad, mouse reports, paste...
+    modes: Vec<u8>,
+    /// Whether tmux could say if bracketed paste is on (3.7 and later).
+    paste_known: bool,
+}
+
+fn parse_state(line: &str) -> PaneState {
+    let f: Vec<&str> = line.split('|').collect();
+    let get = |i: usize| f.get(i).copied().unwrap_or("");
+    let on = |i: usize| get(i) == "1";
+    let private: Vec<&str> = get(14).split(',').filter(|m| !m.is_empty()).collect();
+    let mut modes = Vec::new();
+    let mut set = |seq: &str| modes.extend_from_slice(seq.as_bytes());
+    if on(3) {
+        set("\x1b[?1h"); // application cursor keys
+    }
+    if on(4) {
+        set("\x1b="); // application keypad
+    }
+    // Mouse tracking: one mode, the widest wins; then the encoding.
+    if on(7) {
+        set("\x1b[?1003h");
+    } else if on(6) {
+        set("\x1b[?1002h");
+    } else if on(5) {
+        set("\x1b[?1000h");
+    }
+    if on(8) {
+        set("\x1b[?1005h");
+    }
+    if on(9) {
+        set("\x1b[?1006h");
+    }
+    if get(10) == "0" {
+        set("\x1b[?25l"); // cursor hidden
+    }
+    if get(11) == "0" {
+        set("\x1b[?7l"); // no autowrap
+    }
+    if on(12) {
+        set("\x1b[4h"); // insert mode
+    }
+    if private.contains(&"1004") {
+        set("\x1b[?1004h"); // focus reports
+    }
+    let paste_known = matches!(get(13), "0" | "1");
+    if on(13) {
+        set("\x1b[?2004h");
+    }
+    PaneState {
+        alternate: on(0),
+        cursor_x: get(1).parse().unwrap_or(0),
+        cursor_y: get(2).parse().unwrap_or(0),
+        modes,
+        paste_known,
+    }
+}
+
 /// What an attached terminal should show first when picking a session back
 /// up: its scrollback and screen down to the cursor line, colors included,
-/// with the cursor put back in its column. A full-screen program (vim, htop)
-/// gets a blank alternate screen instead and is asked to redraw.
-fn replay(path: &Path, name: &str) -> (Vec<u8>, bool) {
-    let info = query(path, name, "#{alternate_on} #{cursor_x} #{cursor_y}").unwrap_or_default();
-    let mut it = info.split(' ');
-    let alternate = it.next() == Some("1");
-    let x: usize = it.next().and_then(|v| v.parse().ok()).unwrap_or(0);
-    let y: usize = it.next().and_then(|v| v.parse().ok()).unwrap_or(0);
-    if alternate {
-        return (b"\x1b[?1049h\x1b[H".to_vec(), true);
+/// with the cursor put back in its column, then the input modes the program
+/// had set (a fresh xterm.js starts with them all off, so a multi-line paste
+/// at a reattached prompt could run line by line). A full-screen program
+/// (vim, htop) gets a blank alternate screen instead and is asked to redraw.
+///
+/// Call it once the window is at the size the terminal will be: wrapped lines
+/// are joined (`-J`) so xterm.js wraps them again at its own width, and the
+/// cursor position has to be the one at that width.
+fn replay(path: &Path, name: &str) -> (Vec<u8>, PaneState) {
+    let state = parse_state(&query(path, name, STATE_FORMAT).unwrap_or_default());
+    if state.alternate {
+        let mut bytes = b"\x1b[?1049h\x1b[H".to_vec();
+        bytes.extend_from_slice(&state.modes);
+        return (bytes, state);
     }
+    let y = state.cursor_y;
     let out = tmux(path)
-        .args(["capture-pane", "-p", "-e", "-S", "-", "-E", &y.to_string(), "-t", &format!("={name}:")])
+        .args(["capture-pane", "-p", "-e", "-J", "-S", "-", "-E", &y.to_string(), "-t", &format!("={name}:")])
         .stderr(Stdio::null())
         .output();
-    let Ok(out) = out else { return (Vec::new(), false) };
+    let Ok(out) = out else { return (state.modes.clone(), state) };
     let mut bytes = Vec::with_capacity(out.stdout.len() + 64);
     let text = out.stdout.strip_suffix(b"\n").unwrap_or(&out.stdout);
     for &b in text {
@@ -220,10 +298,30 @@ fn replay(path: &Path, name: &str) -> (Vec<u8>, bool) {
         }
     }
     bytes.extend_from_slice(b"\x1b[0m\r");
-    if x > 0 {
-        bytes.extend_from_slice(format!("\x1b[{x}C").as_bytes());
+    if state.cursor_x > 0 {
+        bytes.extend_from_slice(format!("\x1b[{}C", state.cursor_x).as_bytes());
     }
-    (bytes, false)
+    bytes.extend_from_slice(&state.modes);
+    (bytes, state)
+}
+
+/// Put a session's window at `cols` x `rows` before reading its screen, then
+/// let its size follow the attached client again (`resize-window` pins it).
+fn resize_for_replay(path: &Path, name: &str, rows: u16, cols: u16) {
+    let target = format!("={name}:");
+    let _ = tmux(path)
+        .args(["resize-window", "-t", &target, "-x", &cols.to_string(), "-y", &rows.to_string()])
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .status();
+}
+
+fn unpin_size(path: &Path, name: &str) {
+    let _ = tmux(path)
+        .args(["set-option", "-w", "-u", "-t", &format!("={name}:"), "window-size"])
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .status();
 }
 
 /// A control-mode client attached to one session.
@@ -247,6 +345,9 @@ pub struct Started {
     pub reattached: bool,
     /// Bytes to show before live output (see `replay`).
     pub prelude: Vec<u8>,
+    /// Whether the prelude says for sure if bracketed paste is on: tmux
+    /// before 3.7 can't tell, so the frontend falls back to what it saw last.
+    pub paste_known: bool,
 }
 
 /// Start (or pick up) the tmux session `name` running `argv` with the extra
@@ -267,7 +368,15 @@ pub fn start(
         std::fs::write(&conf, CONF)?;
     }
     let reattached = has_session(path, name);
-    let (prelude, redraw) = if reattached { replay(path, name) } else { (Vec::new(), false) };
+    let (prelude, state) = if reattached {
+        resize_for_replay(path, name, rows, cols);
+        let r = replay(path, name);
+        unpin_size(path, name);
+        r
+    } else {
+        (Vec::new(), PaneState::default())
+    };
+    let redraw = state.alternate;
 
     // `new-session -A` attaches when the session exists and creates it
     // otherwise. Attaching from the start means no output is missed.
@@ -297,7 +406,7 @@ pub fn start(
         let _ = control.resize(rows, cols.saturating_sub(1).max(2));
     }
     control.resize(rows, cols)?;
-    Ok(Started { control, stdout: Box::new(stdout), reattached, prelude })
+    Ok(Started { control, stdout: Box::new(stdout), reattached, prelude, paste_known: state.paste_known })
 }
 
 impl Control {
@@ -451,6 +560,67 @@ mod tests {
     fn keys_are_hex() {
         assert_eq!(keys_command(b"ls\r"), "send-keys -H 6c 73 0d");
         assert_eq!(keys_command("é".as_bytes()), "send-keys -H c3 a9");
+    }
+
+    #[test]
+    fn pane_state_becomes_modes() {
+        // tmux 3.4: no bracket_paste_flag or pane_private_modes.
+        let s = parse_state("0|4|10|1|0|0|1|0|0|1|1|1|0||");
+        assert!(!s.alternate);
+        assert_eq!((s.cursor_x, s.cursor_y), (4, 10));
+        assert_eq!(s.modes, b"\x1b[?1h\x1b[?1002h\x1b[?1006h");
+        assert!(!s.paste_known);
+        // tmux 3.7+: bracketed paste and focus reports, hidden cursor.
+        let s = parse_state("1|0|0|0|1|1|0|0|0|0|0|1|0|1|1,25,1000,1004,2004");
+        assert!(s.alternate);
+        assert!(s.paste_known);
+        assert_eq!(s.modes, b"\x1b=\x1b[?1000h\x1b[?25l\x1b[?1004h\x1b[?2004h");
+        // Bracketed paste known to be off.
+        let s = parse_state("0|0|0|0|0|0|0|0|0|0|1|1|0|0|");
+        assert!(s.paste_known);
+        assert!(s.modes.is_empty());
+        // Nothing read at all.
+        assert_eq!(parse_state(""), PaneState::default());
+    }
+
+    /// Picking a session back up brings back the input modes the program
+    /// set, and lines wrapped at the old width are joined so they wrap again
+    /// at the new one. Skipped where tmux isn't installed.
+    #[test]
+    fn reattach_restores_modes_and_rewraps() {
+        let Some(path) = usable() else { return };
+        let tmp = std::env::temp_dir().join(format!("vormux-tmux-modes-{}", std::process::id()));
+        let name = format!("rk-modes-{}", std::process::id());
+        kill_session(&path, &name);
+        let argv = ["/bin/sh".to_string(), "-i".to_string()];
+        let env = [("PS1".to_string(), "$ ".to_string())];
+        let mut a = start(&path, &tmp, &name, &argv, &env, Some("/tmp"), 24, 40).unwrap();
+        let mut out = Out::new(a.stdout);
+        // A 60-character line in a 40-column window wraps.
+        a.control.write(b"printf 'x%.0s' $(seq 60); echo; printf '\\033[?1h\\033[?1000h\\033[?1006h\\033[?2004h'; echo mo\"\"des\r").unwrap();
+        out.until("modes");
+        a.control.detach();
+
+        let mut b = start(&path, &tmp, &name, &argv, &env, None, 24, 100).unwrap();
+        assert!(b.reattached);
+        let shown = String::from_utf8_lossy(&b.prelude).into_owned();
+        assert!(shown.contains(&"x".repeat(60)), "{shown:?}");
+        let tail = shown.rsplit("modes").next().unwrap();
+        assert!(tail.contains("\x1b[?1h") && tail.contains("\x1b[?1000h") && tail.contains("\x1b[?1006h"), "{tail:?}");
+        let version = Command::new(&path).arg("-V").output().unwrap();
+        if parse_version(&String::from_utf8_lossy(&version.stdout)).is_some_and(|v| v >= (3, 7)) {
+            assert!(b.paste_known && tail.contains("\x1b[?2004h"), "{tail:?}");
+        } else {
+            assert!(!b.paste_known);
+        }
+        // The window follows the attached client again.
+        let pinned = Command::new(&path)
+            .args(["-L", socket(&path), "show-options", "-w", "-t", &format!("={name}:"), "window-size"])
+            .output()
+            .unwrap();
+        assert!(String::from_utf8_lossy(&pinned.stdout).trim().is_empty());
+        b.control.end();
+        std::fs::remove_dir_all(&tmp).ok();
     }
 
     /// Collects a session's output on a thread, like the app's reader.
