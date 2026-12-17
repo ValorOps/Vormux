@@ -78,11 +78,12 @@
       // Terminal queries: device attributes, status, cursor position.
       out(s, "\x1b[c\x1b[>c\x1b[5n\x1b[6n");
       finish(s, 0);
-    } else if (prog === "tui") {
-      // A full-screen program that turns on SGR mouse reports, like vim with
-      // mouse=a. It keeps the terminal until it gets a "q".
+    } else if (prog === "tui" || prog === "tui-x10") {
+      // A full-screen program that turns on mouse reports, like vim with
+      // mouse=a: SGR-encoded, or the older encoding with tui-x10. It keeps
+      // the terminal until it gets a "q".
       s.tui = true;
-      out(s, "\x1b[?1049h\x1b[?1000h\x1b[?1006h\x1b[Hfull screen");
+      out(s, `\x1b[?1049h\x1b[?1000h${prog === "tui" ? "\x1b[?1006h" : ""}\x1b[Hfull screen`);
     } else if (prog === "exit") {
       s.alive = false;
       sessions.delete(s.id);
@@ -217,6 +218,9 @@
           out(s, ch);
         }
       }
+    },
+    pty_write_bytes({ id, data }) {
+      log.bytes = [...(log.bytes ?? []), { id, data }];
     },
     pty_resize({ id, rows, cols }) {
       log.sizes[id] = { rows, cols };

@@ -112,6 +112,15 @@ fn pty_write(state: State<PtyState>, id: pty::SessionId, data: String) -> Result
         .map_err(|_| "shell input closed".to_string())
 }
 
+/// Bytes that aren't text (xterm.js's `onBinary`: older-style mouse reports,
+/// with coordinates as single bytes up to 255), queued like `pty_write`.
+#[tauri::command]
+fn pty_write_bytes(state: State<PtyState>, id: pty::SessionId, data: Vec<u8>) -> Result<(), String> {
+    let map = state.sessions.lock().map_err(|e| e.to_string())?;
+    let session = map.get(&id).ok_or("session not running")?;
+    session.input.send(data).map_err(|_| "shell input closed".to_string())
+}
+
 /// Called whenever a session's xterm.js refits to a new size.
 #[tauri::command]
 fn pty_resize(
@@ -373,6 +382,7 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             pty_spawn,
             pty_write,
+            pty_write_bytes,
             pty_resize,
             pty_input_mode,
             pty_kill,

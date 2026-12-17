@@ -1258,3 +1258,42 @@ module.exports["small windows keep terminals usable and floating panes reachable
   );
   assert.ok(f.left >= layer.left && f.top >= layer.top && f.right <= layer.right + 1 && f.bottom <= layer.bottom + 1, JSON.stringify({ f, layer }));
 };
+
+module.exports["held shortcuts run once, docked panes have no corner, older mouse reports arrive"] = async (page) => {
+  // Holding ⌘D: one new split, not one per key repeat.
+  await page.keyboard.down("Meta");
+  await page.keyboard.down("d");
+  for (let i = 0; i < 4; i++) await page.keyboard.down("d"); // repeats
+  await page.keyboard.up("d");
+  await page.keyboard.up("Meta");
+  await page.waitForTimeout(300);
+  assert.equal(await page.locator("#tiles .pane-view").count(), 2);
+
+  // Float a pane and dock it again: its resize corner goes with the float.
+  const head = page.locator(".pane-view.focused .pane-head");
+  await head.hover();
+  await head.locator(".pane-btn.float").click();
+  await page.locator("#floating-panes .pane-view.floating .resize-grip").waitFor();
+  assert.ok(await page.locator(".pane-view.floating .resize-grip").isVisible());
+  await page.locator(".pane-view.floating .pane-head").hover();
+  await page.locator(".pane-view.floating .pane-btn.float").click();
+  await page.waitForFunction(() => !document.querySelector(".pane-view.floating"));
+  assert.equal(await page.locator(".pane-view .resize-grip:visible").count(), 0);
+
+  // A program using the older mouse encoding gets its clicks as raw bytes.
+  await page.locator(".pane-view.focused .pane-main .xterm-helper-textarea").focus();
+  await page.keyboard.type("tui-x10");
+  await page.keyboard.press("Enter");
+  await page.waitForFunction(() => document.querySelector(".pane-view.focused .xterm-rows").innerText.includes("full screen"));
+  const id = await page.evaluate(() => [...window.__mock.sessions.values()].find((s) => s.tui).id);
+  const at = await page.locator(".pane-view.focused .pane-main .xterm-screen").evaluate((el, id) => {
+    const { rows, cols } = window.__mock.sizes[id];
+    const r = el.getBoundingClientRect();
+    return { x: r.left + 2.5 * (r.width / cols), y: r.top + 1.5 * (r.height / rows) };
+  }, id);
+  await page.mouse.click(at.x, at.y);
+  await page.waitForFunction(() => window.__mock.bytes?.length >= 2);
+  const sent = await page.evaluate(() => window.__mock.bytes.map((b) => [b.id, b.data]));
+  // Press at column 3, row 2: ESC [ M, then button, column and row, each + 32.
+  assert.deepEqual(sent[0], [id, [27, 91, 77, 32, 35, 34]]);
+};

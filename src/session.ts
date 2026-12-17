@@ -198,6 +198,14 @@ export class Session {
       }
       invoke("pty_write", { id: this.ptyId, data }).catch((err) => console.error("pty_write", err));
     });
+    // Older-style mouse reports (X10/normal encoding, used when a program
+    // doesn't ask for SGR) come here, as a string of byte values that may
+    // not be valid UTF-8, so they go as raw bytes.
+    this.term.onBinary((data) => {
+      if (this.ptyId === null) return;
+      const bytes = Array.from(data, (c) => c.charCodeAt(0) & 0xff);
+      invoke("pty_write_bytes", { id: this.ptyId, data: bytes }).catch((err) => console.error("pty_write_bytes", err));
+    });
     // fit() fires onResize when rows/cols change; tell the PTY so programs reflow.
     this.term.onResize(({ rows, cols }) => {
       if (this.ptyId === null) return;
