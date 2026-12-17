@@ -1452,9 +1452,13 @@ input.switch:checked::after {
 .pane-btn.info {
   margin-right: 6px;
 }
-/* A remote pane's folder is on the host: no Finder. */
+/* A remote pane's folder is on the host: no Finder or VS Code. VS Code's
+   button also waits until it's known to be installed (body.has-vscode). */
 .pane-view.remote .pane-btn.finder,
-.pane-view.no-folder .pane-btn.finder {
+.pane-view.no-folder .pane-btn.finder,
+.pane-view.remote .pane-btn.vscode,
+.pane-view.no-folder .pane-btn.vscode,
+body:not(.has-vscode) .pane-btn.vscode {
   display: none;
 }
 .info-card {

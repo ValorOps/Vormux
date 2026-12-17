@@ -30,6 +30,8 @@ export interface PaneEvents {
   onToggleFloat: (p: PaneView) => void;
   /** Open the pane's folder in Finder. */
   onReveal: (p: PaneView) => void;
+  /** Open the pane's folder in VS Code. */
+  onVSCode: (p: PaneView) => void;
   /** Get Info on the pane's folder (or the host, for a remote pane). */
   onInfo: (p: PaneView, button: HTMLElement) => void;
   /** Click on the sticky note in the title bar. */
@@ -50,6 +52,7 @@ export const parking = (() => {
 const ICONS = {
   note: '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3 2.75h10v6.5l-3.75 4H3z"/><path d="M9.25 13.25v-4H13"/></svg>',
   finder: '<svg viewBox="0 0 16 16"><path d="M1.75 4.25a1 1 0 0 1 1-1h3.4l1.5 1.5h5.6a1 1 0 0 1 1 1v6.5a1 1 0 0 1-1 1H2.75a1 1 0 0 1-1-1z"/></svg>',
+  code: '<svg viewBox="0 0 16 16"><path d="M5.5 4.5L2 8l3.5 3.5M10.5 4.5L14 8l-3.5 3.5"/></svg>',
   info: '<svg viewBox="0 0 16 16"><circle cx="8" cy="8" r="6"/><path d="M8 7.25v4M8 4.9v.1"/></svg>',
   right: '<svg viewBox="0 0 16 16"><rect x="2" y="2.5" width="12" height="11" rx="2"/><path d="M8 2.5v11"/></svg>',
   down: '<svg viewBox="0 0 16 16"><rect x="2" y="2.5" width="12" height="11" rx="2"/><path d="M2 8h12"/></svg>',
@@ -102,6 +105,7 @@ export class PaneView {
       buttons.append(b);
     };
     button("finder", `Open this folder in ${FILE_MANAGER}`, ICONS.finder, () => events.onReveal(this));
+    button("vscode", "Open this folder in VS Code", ICONS.code, () => events.onVSCode(this));
     button("info", INFO_LABEL, ICONS.info, (b) => events.onInfo(this, b));
     button("split-right", `Split right${hint("split-right")}`, ICONS.right, () => events.onSplit(this, "right"));
     button("split-down", `Split down${hint("split-down")}`, ICONS.down, () => events.onSplit(this, "down"));

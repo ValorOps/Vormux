@@ -134,6 +134,10 @@ const paneEvents: PaneEvents = {
     const dir = p.ws ? folderOf(p.ws) : "";
     if (dir) revealFolder(dir);
   },
+  onVSCode: (p) => {
+    const dir = p.ws ? folderOf(p.ws) : "";
+    if (dir) openInVSCode(dir);
+  },
   onInfo: (p, button) => {
     if (p.ws) workspaceInfo(p.ws, button);
   },
@@ -167,6 +171,40 @@ function folderOf(ws: Workspace): string {
 
 function revealFolder(dir: string): void {
   invoke("reveal_folder", { path: dir }).catch((err) => alert(`Couldn't open ${tildify(dir)} in ${FILE_MANAGER}: ${err}`));
+}
+
+// ---- Open in VS Code ----
+
+/**
+ * Panes and menus offer VS Code only when it's installed. Checked at startup,
+ * and again when Vormux comes to the front while it's missing, so installing
+ * it later needs no restart.
+ */
+let hasVSCode = false;
+function checkVSCode(): void {
+  invoke<boolean>("vscode_installed")
+    .then((yes) => {
+      hasVSCode = yes;
+      document.body.classList.toggle("has-vscode", yes);
+    })
+    .catch(() => {});
+}
+checkVSCode();
+window.addEventListener("focus", () => {
+  if (!hasVSCode) checkVSCode();
+});
+
+function openInVSCode(dir: string): void {
+  invoke("open_in_vscode", { path: dir }).catch((err) => {
+    if (String(err).includes("isn't installed")) {
+      // Removed since startup: hide the button until it's back.
+      hasVSCode = false;
+      document.body.classList.remove("has-vscode");
+      alert(`VS Code isn't installed on ${THIS_COMPUTER}. You can get it from code.visualstudio.com.`);
+    } else {
+      alert(`Couldn't open ${tildify(dir)} in VS Code: ${err}`);
+    }
+  });
 }
 
 function folderInfo(dir: string): void {
@@ -602,7 +640,12 @@ function entryMenu(target: Target, x: number, y: number): void {
   const dir =
     target.kind === "local" ? (ws ? folderOf(ws) : sidebar.folderOf(key)) : target.kind === "agent" ? (ws ? folderOf(ws) : sidebar.agentFolder(key) ?? "") : "";
   if (dir) {
-    items.push("-", { label: `Show in ${FILE_MANAGER}`, action: () => revealFolder(dir) }, { label: INFO_LABEL, action: () => folderInfo(dir) });
+    items.push(
+      "-",
+      { label: `Show in ${FILE_MANAGER}`, action: () => revealFolder(dir) },
+      ...(hasVSCode ? [{ label: "Open in VS Code", action: () => openInVSCode(dir) }] : []),
+      { label: INFO_LABEL, action: () => folderInfo(dir) },
+    );
   }
   showMenu(x, y, items);
 }
@@ -961,6 +1004,7 @@ function paletteCommands(): Command[] {
     out.push({ group: "Action", title: "End this session", run: () => close(ws.key) });
     const dir = folderOf(ws);
     if (dir) out.push({ group: "Action", title: `Show this folder in ${FILE_MANAGER}`, run: () => revealFolder(dir) });
+    if (dir && hasVSCode) out.push({ group: "Action", title: "Open this folder in VS Code", run: () => openInVSCode(dir) });
   }
   const dir = taskFolder();
   const project = dir ? projects.get(dir) : undefined;

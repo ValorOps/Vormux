@@ -554,6 +554,34 @@ module.exports["finder and get info from the pane title bar"] = async (page) => 
   await card.waitFor({ state: "detached" });
 };
 
+module.exports["open in vs code from the pane title bar"] = async (page) => {
+  await enter(page, "cd /Users/alex/code/vormux");
+  await page.waitForFunction(() => document.querySelector(".pane-view.focused .pane-detail").textContent === "~/code/vormux");
+  const head = page.locator(".pane-view.focused .pane-head");
+  await head.hover();
+  await head.locator(".pane-btn.vscode").click();
+  await page.waitForFunction(() => window.__mock.vscodeOpened === "/Users/alex/code/vormux");
+  // The sidebar's right-click menu and ⌘K have it too.
+  await entry(page, "local").click({ button: "right" });
+  await page.locator(".context-menu .menu-item", { hasText: "Open in VS Code" }).waitFor();
+  await page.keyboard.press("Escape");
+  // Not on a host pane: the folder is on the host.
+  await entry(page, "h1").click();
+  await page.waitForFunction(() => document.querySelector(".pane-view.focused").classList.contains("remote"));
+  await head.hover();
+  assert.equal(await head.locator(".pane-btn.vscode").isVisible(), false);
+  // Uninstalled since startup: a message, and the button goes away.
+  await entry(page, "local").click();
+  await page.evaluate(() => (window.__mock.noVSCode = true));
+  let message = "";
+  page.once("dialog", (d) => ((message = d.message()), d.accept()));
+  await head.hover();
+  await head.locator(".pane-btn.vscode").click();
+  await page.waitForFunction(() => !document.body.classList.contains("has-vscode"));
+  assert.match(message, /VS Code isn't installed on this Mac/);
+  assert.equal(await head.locator(".pane-btn.vscode").isVisible(), false);
+};
+
 module.exports["design themes bring their own accent"] = async (page) => {
   const s = await openSettings(page, "key");
   for (const [id, accent, bg] of [

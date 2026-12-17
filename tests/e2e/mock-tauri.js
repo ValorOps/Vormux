@@ -233,6 +233,12 @@
     folder_info({ path }) {
       log.infoFor = path;
     },
+    // VS Code is installed unless a check says otherwise (__mock.noVSCode).
+    vscode_installed: () => !log.noVSCode,
+    open_in_vscode({ path }) {
+      if (log.noVSCode) throw "VS Code isn't installed";
+      log.vscodeOpened = path;
+    },
     // A mise project at ~/app (src/project.ts reads these).
     project_tasks({ path }) {
       if (!/^\/Users\/alex\/app(\/|$)/.test(path)) return { root: "" };
