@@ -36,3 +36,18 @@ export function insideBox(b: Box, w: number, h: number): Box {
   const top = Math.max(0, Math.min(b.top, h - height));
   return { left, top, width, height };
 }
+
+/**
+ * A floating pane's size while its corner is dragged `dx`, `dy` px from
+ * `start`, in a workspace of `w` x `h` px: no smaller than the minimum, and
+ * never past the workspace's right or bottom edge, so the corner stays
+ * where you can grab it again.
+ */
+export function gripSize(start: Box, dx: number, dy: number, w: number, h: number): { width: number; height: number } {
+  const roomW = Math.max(0, w - start.left);
+  const roomH = Math.max(0, h - start.top);
+  return {
+    width: Math.max(Math.min(FLOAT_MIN_W, roomW), Math.min(start.width + dx, roomW)),
+    height: Math.max(Math.min(FLOAT_MIN_H, roomH), Math.min(start.height + dy, roomH)),
+  };
+}

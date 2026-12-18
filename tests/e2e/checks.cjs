@@ -1297,6 +1297,30 @@ module.exports["held shortcuts run once, docked panes have no corner, older mous
   // Press at column 3, row 2: ESC [ M, then button, column and row, each + 32.
   assert.deepEqual(sent[0], [id, [27, 91, 77, 32, 35, 34]]);
 };
+module.exports["a floating pane's corner can't drag it bigger than the window"] = async (page) => {
+  await page.keyboard.press("Meta+d");
+  await page.waitForFunction(() => document.querySelectorAll("#tiles .pane-view").length === 2);
+  await page.locator(".pane-view.focused .pane-btn.float").click();
+  const float = page.locator("#floating-panes .pane-view.floating");
+  await float.waitFor();
+  const grip = await float.locator(".resize-grip").boundingBox();
+  await page.mouse.move(grip.x + grip.width / 2, grip.y + grip.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(grip.x + 2000, grip.y + 2000, { steps: 4 });
+  await page.mouse.up();
+  const [pane, layer] = await page.evaluate(() =>
+    [".pane-view.floating", "#floating-panes"].map((s) => {
+      const r = document.querySelector(s).getBoundingClientRect();
+      return { right: r.right, bottom: r.bottom };
+    }),
+  );
+  assert.ok(Math.abs(pane.right - layer.right) <= 1, JSON.stringify({ pane, layer }));
+  assert.ok(Math.abs(pane.bottom - layer.bottom) <= 1, JSON.stringify({ pane, layer }));
+  // And its corner is still there to drag it back.
+  assert.ok(await float.locator(".resize-grip").isVisible());
+  const back = await float.locator(".resize-grip").boundingBox();
+  assert.ok(back.x + back.width <= layer.right + 1 && back.y + back.height <= layer.bottom + 1);
+};
 module.exports["double-clicking a divider evens out that split only"] = async (page) => {
   // Three panes: one on the left, two stacked on the right.
   await page.keyboard.press("Meta+d");
