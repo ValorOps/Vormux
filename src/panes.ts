@@ -338,6 +338,13 @@ export class Tiles {
       b.append(build(n.b));
       const divider = document.createElement("div");
       divider.className = "divider";
+      divider.title = "Drag to resize · Double-click to equalize";
+      // Back to half and half. Only this split: splits inside it keep theirs.
+      divider.addEventListener("dblclick", (e) => {
+        e.preventDefault();
+        n.ratio = 0.5;
+        size();
+      });
       divider.addEventListener("mousedown", (e) => {
         e.preventDefault();
         const rect = box.getBoundingClientRect();
