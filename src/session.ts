@@ -7,6 +7,8 @@ import { SearchAddon } from "@xterm/addon-search";
 import { Target } from "./sidebar";
 import { hostLabel } from "./hosts";
 import { CommandTracker } from "./commands";
+import { MarkGutter, outputOf } from "./marks-view";
+import { CommandMark } from "./marks";
 import { BeatMonitor, BeatReading } from "./heartbeat";
 import { looksLikeSecretPrompt } from "./beat";
 import { isMac } from "./platform";
@@ -70,6 +72,8 @@ export class Session {
   readonly search = new SearchAddon();
   readonly term: Terminal;
   readonly commands: CommandTracker;
+  /** Command Marks: ticks by past commands, and jumping between them. */
+  readonly marks: MarkGutter;
   readonly beat: BeatMonitor;
   private fit = new FitAddon();
   private serializer = new SerializeAddon();
@@ -161,6 +165,7 @@ export class Session {
     this.commands = new CommandTracker(this.term);
     this.commands.onFinish = (exit, ms) => this.events.onCommandFinished(this, exit, ms);
     this.commands.onPrompt = () => this.typePending();
+    this.marks = new MarkGutter(this.term, this.commands, this.el);
     this.beat = new BeatMonitor(
       this.term,
       this.commands,
@@ -283,6 +288,33 @@ export class Session {
     this.el.hidden = true;
   }
 
+  /** The last command that's still in the scrollback, if any. */
+  lastCommand(): CommandMark | null {
+    for (let i = this.commands.marks.length - 1; i >= 0; i--) {
+      const m = this.commands.marks[i];
+      if (outputOf(this.term, m) !== null) return m;
+    }
+    return null;
+  }
+
+  /** What a past command printed (null once it has scrolled away). */
+  outputOf(m: CommandMark): string | null {
+    return outputOf(this.term, m);
+  }
+
+  /**
+   * Put text at the shell's prompt without running it, as if pasted. False
+   * when no prompt is waiting (a command is running), so nothing is typed
+   * into some other program.
+   */
+  typeAtPrompt(text: string): boolean {
+    if (this.ptyId === null || this.commands.phase !== "prompt") return false;
+    this.term.paste(text.replace(/[\r\n]+/g, " "));
+    this.term.scrollToBottom();
+    this.term.focus();
+    return true;
+  }
+
   /**
    * Match the terminal to its element's size. A hidden element has none, so
    * skip; so is one squeezed too small to use (a pane dragged nearly shut),
@@ -305,6 +337,7 @@ export class Session {
 
     this.term.reset(); // fresh screen and modes for the new run
     this.commands.reset();
+    this.marks.clear();
     this.pending = this.opts.command?.trim() ?? "";
     this.promptEarly = false;
     this.early = [];

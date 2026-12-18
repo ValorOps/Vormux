@@ -9,7 +9,11 @@ export interface Command {
   detail?: string;
   /** The shortcut, shown on the right. */
   keys?: string;
+  /** A short tag after the title, like a command's exit status; `bad` shows it in red. */
+  badge?: { text: string; bad?: boolean };
   run: () => void;
+  /** What ⌥↩ does instead, if anything. */
+  alt?: () => void;
 }
 
 /**
@@ -80,6 +84,8 @@ export function filterCommands(commands: Command[], query: string): Command[] {
     .map((x) => x.c);
 }
 
+const DEFAULT_PLACEHOLDER = "Go to a host or workspace, switch theme, run a command…";
+
 export class Palette {
   private el = document.createElement("div");
   private input = document.createElement("input");
@@ -98,7 +104,7 @@ export class Palette {
     card.setAttribute("aria-label", "Command palette");
     this.input.type = "text";
     this.input.className = "palette-input";
-    this.input.placeholder = "Go to a host or workspace, switch theme, run a command…";
+    this.input.placeholder = DEFAULT_PLACEHOLDER;
     this.input.autocomplete = "off";
     this.input.spellcheck = false;
     this.input.setAttribute("autocapitalize", "off");
@@ -123,7 +129,7 @@ export class Palette {
     this.el.addEventListener("keydown", (e) => {
       if (e.key === "ArrowDown" || (e.ctrlKey && e.code === "KeyN")) this.move(1);
       else if (e.key === "ArrowUp" || (e.ctrlKey && e.code === "KeyP")) this.move(-1);
-      else if (e.key === "Enter") this.run(this.shown[this.index]);
+      else if (e.key === "Enter") this.run(this.shown[this.index], e.altKey);
       else if (e.key === "Escape") this.close();
       else return;
       e.preventDefault();
@@ -135,9 +141,13 @@ export class Palette {
     return !this.el.hidden;
   }
 
-  /** Open with these commands; `onClose` runs when it closes without a pick. */
-  open(commands: Command[], onClose: () => void): void {
+  /**
+   * Open with these commands; `onClose` runs when it closes without a pick.
+   * `placeholder` replaces the usual prompt (for a list of one kind of thing).
+   */
+  open(commands: Command[], onClose: () => void, placeholder = DEFAULT_PLACEHOLDER): void {
     this.commands = commands;
+    this.input.placeholder = placeholder;
     this.onClose = onClose;
     this.input.value = "";
     this.index = 0;
@@ -166,12 +176,14 @@ export class Palette {
     this.onClose();
   }
 
-  private run(c: Command | undefined): void {
+  private run(c: Command | undefined, alt = false): void {
     if (!c) return;
+    if (alt && !c.alt) return;
     this.el.hidden = true;
     // Give the keyboard back first, so an action that focuses something keeps it.
     this.onClose();
-    c.run();
+    if (alt) c.alt!();
+    else c.run();
   }
 
   private move(by: number): void {
@@ -203,6 +215,12 @@ export class Palette {
       title.className = "palette-title";
       title.textContent = c.title;
       li.append(group, title);
+      if (c.badge) {
+        const b = document.createElement("span");
+        b.className = `palette-badge${c.badge.bad ? " bad" : ""}`;
+        b.textContent = c.badge.text;
+        li.append(b);
+      }
       if (c.detail) {
         const d = document.createElement("span");
         d.className = "palette-detail";

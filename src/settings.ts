@@ -202,6 +202,8 @@ export function xtermTheme(): ITheme {
     cursor: settings.accent === "theme" ? c.cursor : accentColor(th),
     cursorAccent: c.background,
     selectionBackground: c.selection,
+    // No line down the side of the overview ruler (Command Marks, search).
+    overviewRulerBorder: c.background,
   };
   names.forEach((n, i) => {
     out[n] = c.ansi[i];
@@ -232,6 +234,9 @@ export function terminalOptions() {
     scrollback: settings.scrollback,
     macOptionIsMeta: settings.optionAsMeta,
     theme: xtermTheme(),
+    // A thin strip down the scrollbar showing where command marks and search
+    // matches are in the whole scrollback.
+    overviewRuler: { width: 8 },
   };
 }
 
