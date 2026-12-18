@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { insideBox, splitRatio } from "../src/pane-layout.ts";
+import { gripSize, insideBox, splitRatio } from "../src/pane-layout.ts";
 
 test("a divider leaves both sides a usable size", () => {
   assert.equal(splitRatio(0.5, 1000, 160), 0.5);
@@ -23,4 +23,16 @@ test("a floating pane is kept inside a smaller workspace", () => {
   assert.deepEqual(insideBox({ left: 50, top: 50, width: 1600, height: 1000 }, 900, 700), { left: 0, top: 0, width: 900, height: 700 });
   // Dragged half off the left edge: brought back in.
   assert.equal(insideBox({ left: -200, top: 0, width: 400, height: 300 }, 900, 700).left, 0);
+});
+
+test("dragging a floating pane's corner stops at the workspace's edge", () => {
+  const start = { left: 100, top: 50, width: 400, height: 300 };
+  // Inside: follows the mouse.
+  assert.deepEqual(gripSize(start, 120, 80, 1000, 700), { width: 520, height: 380 });
+  // Past the right and bottom edges: stops there.
+  assert.deepEqual(gripSize(start, 2000, 2000, 1000, 700), { width: 900, height: 650 });
+  // Smaller than the minimum: the minimum.
+  assert.deepEqual(gripSize(start, -1000, -1000, 1000, 700), { width: 260, height: 140 });
+  // A workspace too small for the minimum: whatever room there is.
+  assert.deepEqual(gripSize({ left: 0, top: 0, width: 200, height: 100 }, -50, -50, 200, 100), { width: 200, height: 100 });
 });
