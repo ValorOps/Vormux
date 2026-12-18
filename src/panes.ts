@@ -1,4 +1,4 @@
-import { FLOAT_MIN_H, FLOAT_MIN_W, insideBox, MIN_PANE_H, MIN_PANE_W, splitRatio } from "./pane-layout";
+import { gripSize, insideBox, MIN_PANE_H, MIN_PANE_W, splitRatio } from "./pane-layout";
 import { Session } from "./session";
 import { hint } from "./shortcuts";
 import { FILE_MANAGER, INFO_LABEL } from "./platform";
@@ -411,8 +411,13 @@ export function makeFloating(p: PaneView, layer: HTMLElement, index: number): vo
     grip.className = "resize-grip";
     p.el.append(grip);
     drag(grip, (dx, dy, start) => {
-      p.el.style.width = `${Math.max(FLOAT_MIN_W, start.width + dx)}px`;
-      p.el.style.height = `${Math.max(FLOAT_MIN_H, start.height + dy)}px`;
+      // Up to the edge of the workspace, not past it (keepInside only runs
+      // when the window changes size).
+      const size = gripSize(start, dx, dy, layer.clientWidth, layer.clientHeight);
+      // `start` and `size` include the border; CSS width and height don't.
+      const cs = getComputedStyle(p.el);
+      p.el.style.width = `${size.width - (p.el.offsetWidth - parseFloat(cs.width))}px`;
+      p.el.style.height = `${size.height - (p.el.offsetHeight - parseFloat(cs.height))}px`;
     });
     drag(p.header, (dx, dy, start) => {
       if (!p.floating) return;
