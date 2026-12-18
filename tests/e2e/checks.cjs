@@ -1321,3 +1321,43 @@ module.exports["a floating pane's corner can't drag it bigger than the window"] 
   const back = await float.locator(".resize-grip").boundingBox();
   assert.ok(back.x + back.width <= layer.right + 1 && back.y + back.height <= layer.bottom + 1);
 };
+module.exports["double-clicking a divider evens out that split only"] = async (page) => {
+  // Three panes: one on the left, two stacked on the right.
+  await page.keyboard.press("Meta+d");
+  await page.waitForFunction(() => document.querySelectorAll("#tiles .pane-view").length === 2);
+  await page.keyboard.press("Meta+Shift+d");
+  await page.waitForFunction(() => document.querySelectorAll("#tiles .pane-view").length === 3);
+  const outer = page.locator("#tiles > .split > .divider");
+  const inner = page.locator("#tiles > .split > .tile .split > .divider");
+  assert.equal(await outer.getAttribute("title"), "Drag to resize · Double-click to equalize");
+  // (Away from where the two dividers meet, which grabs the inner one.)
+  const dragBy = async (div, dx, dy) => {
+    const b = await div.boundingBox();
+    const x = b.x + b.width / 2;
+    const y = b.y + Math.min(b.height / 2, 100);
+    await page.mouse.move(x, y);
+    await page.mouse.down();
+    await page.mouse.move(x + dx, y + dy, { steps: 4 });
+    await page.mouse.up();
+  };
+  const sizes = () =>
+    page.evaluate(() => {
+      const outer = document.querySelector("#tiles > .split");
+      const [l, r] = outer.querySelectorAll(":scope > .tile");
+      const [t, b] = document.querySelectorAll("#tiles > .split > .tile .split > .tile");
+      return { left: l.offsetWidth, right: r.offsetWidth, top: t.offsetHeight, bottom: b.offsetHeight };
+    });
+  await dragBy(outer, -150, 0);
+  await dragBy(inner, 0, 80);
+  const before = await sizes();
+  assert.ok(before.right - before.left > 250, JSON.stringify(before));
+  assert.ok(before.top - before.bottom > 120, JSON.stringify(before));
+  await outer.dblclick({ position: { x: 0, y: 100 } });
+  const after = await sizes();
+  assert.ok(Math.abs(after.left - after.right) <= 2, JSON.stringify(after));
+  // The split inside keeps its own sizes.
+  assert.ok(Math.abs(after.top - before.top) <= 2 && Math.abs(after.bottom - before.bottom) <= 2, JSON.stringify({ before, after }));
+  await inner.dblclick();
+  const last = await sizes();
+  assert.ok(Math.abs(last.top - last.bottom) <= 2, JSON.stringify(last));
+};
