@@ -1297,3 +1297,90 @@ module.exports["held shortcuts run once, docked panes have no corner, older mous
   // Press at column 3, row 2: ESC [ M, then button, column and row, each + 32.
   assert.deepEqual(sent[0], [id, [27, 91, 77, 32, 35, 34]]);
 };
+module.exports["command marks: ticks, jumping, copying output and past commands"] = async (page) => {
+  await page.evaluate(() => {
+    window.__copied = [];
+    navigator.clipboard.writeText = async (t) => void window.__copied.push(t);
+  });
+  const rows = () => page.$$eval(".pane-view.focused .term:not([hidden]) .xterm-rows > div", (ds) => ds.map((d) => d.textContent));
+  const topIs = (re) =>
+    page
+      .waitForFunction((src) => new RegExp(src).test(document.querySelector(".pane-view.focused .term:not([hidden]) .xterm-rows > div").textContent), re.source, { timeout: 3000 })
+      .catch(async () => assert.fail(`top row: ${(await rows())[0]} (wanted ${re})`));
+  const prompts = async (n) =>
+    page.waitForFunction((n) => (document.querySelector(".pane-view.focused .xterm-rows").innerText.match(/macbook \$/g) || []).length >= n, n);
+  await prompts(1);
+  let n = 1;
+  for (const cmd of ["echo hello", "seq 3", "false"]) {
+    await enter(page, cmd);
+    await prompts(++n);
+  }
+  // A quiet tick beside each, red for the one that failed, with its exit and time.
+  const ticks = page.locator(".pane-view.focused .mark-gutter .mark-tick");
+  await page.waitForFunction(() => document.querySelectorAll(".pane-view.focused .mark-tick").length === 3);
+  assert.equal(await page.locator(".pane-view.focused .mark-tick.failed").count(), 1);
+  assert.match(await ticks.nth(2).getAttribute("title"), /^false\nexit 1 · \d\.\d s$/);
+  assert.match(await ticks.nth(0).getAttribute("title"), /^echo hello\nexit 0/);
+  // Each tick sits on its prompt's row.
+  const [tick, row] = await page.evaluate(() => {
+    const t = document.querySelectorAll(".pane-view.focused .mark-tick")[1].getBoundingClientRect();
+    const r = [...document.querySelectorAll(".pane-view.focused .xterm-rows > div")].find((d) => d.textContent.includes("$ seq 3")).getBoundingClientRect();
+    return [t.top + t.height / 2, r.top + r.height / 2];
+  });
+  assert.ok(Math.abs(tick - row) < 3, `${tick} vs ${row}`);
+
+  // Copy last output: "false" printed nothing; then "seq 3" does.
+  await page.keyboard.press("Meta+Shift+c");
+  await page.waitForFunction(() => /printed nothing/.test(document.getElementById("toast")?.textContent));
+  await enter(page, "seq 3");
+  await prompts(++n);
+  await page.keyboard.press("Meta+Shift+c");
+  await page.waitForFunction(() => window.__copied.length === 1);
+  assert.equal(await page.evaluate(() => window.__copied[0]), "line 1\nline 2\nline 3");
+  assert.match(await page.locator("#toast").textContent(), /Copied 3 lines of output from “seq 3”/);
+
+  // Jump between commands: ⌘↑ puts a command's prompt at the top.
+  await enter(page, "seq 60");
+  await page.waitForFunction(() => /line 60\n.*macbook \$/.test(document.querySelector(".pane-view.focused .xterm-rows").innerText));
+  await page.keyboard.press("Meta+ArrowUp");
+  await page.waitForFunction(() => document.querySelector(".pane-view.focused .xterm-rows > div").textContent.includes("$ seq 60"));
+  await page.keyboard.press("Meta+ArrowUp");
+  await topIs(/\$ seq 3$/);
+  await page.keyboard.press("Meta+ArrowUp");
+  await topIs(/\$ false$/);
+  await page.keyboard.press("Meta+ArrowDown");
+  await topIs(/\$ seq 3$/);
+  await page.keyboard.press("Meta+ArrowDown");
+  await page.keyboard.press("Meta+ArrowDown");
+  // Past the newest one: back at the prompt.
+  await page.waitForFunction(() => /line 60$/.test([...document.querySelectorAll(".pane-view.focused .xterm-rows > div")].map((d) => d.textContent.trimEnd()).filter(Boolean).slice(-2)[0]));
+
+  // The past commands, newest first, each once, with exit badges.
+  await page.keyboard.press("Meta+Shift+k");
+  await page.locator("#palette:not([hidden])").waitFor();
+  const items = page.locator("#palette .palette-item");
+  assert.deepEqual(await items.locator(".palette-title").allTextContents(), ["seq 60", "seq 3", "false", "echo hello"]);
+  assert.equal(await items.nth(2).locator(".palette-badge.bad").textContent(), "✗ 1");
+  assert.equal(await items.nth(0).locator(".palette-badge").textContent(), "✓");
+  // Enter on one scrolls to it.
+  await page.keyboard.press("ArrowDown");
+  await page.keyboard.press("ArrowDown");
+  await page.keyboard.press("Enter");
+  await page.locator("#palette").waitFor({ state: "hidden" });
+  await topIs(/\$ false$/);
+  // ⌥↩ types it at the prompt without running it.
+  await page.keyboard.press("Meta+Shift+k");
+  await page.locator("#palette:not([hidden])").waitFor();
+  await page.keyboard.type("echo");
+  await page.keyboard.press("Alt+Enter");
+  await page.waitForFunction(() => /macbook \$ echo hello$/.test([...document.querySelectorAll(".pane-view.focused .xterm-rows > div")].map((d) => d.textContent.trimEnd()).filter(Boolean).pop()));
+  await page.waitForTimeout(200);
+  const tail = (await rows()).map((r) => r.trimEnd()).filter(Boolean).slice(-2);
+  assert.deepEqual(tail, ["line 60", "alex@macbook $ echo hello"], "it didn't run");
+  // ⌘K has the recent ones too, and the action that types one.
+  await page.keyboard.press("Meta+k");
+  await page.locator("#palette:not([hidden])").waitFor();
+  await page.keyboard.type("past command");
+  assert.equal(await items.first().locator(".palette-title").textContent(), "Type a past command at the prompt…");
+  await page.keyboard.press("Escape");
+};

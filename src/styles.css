@@ -505,6 +505,37 @@ body.resizing * {
 .term[hidden] {
   display: none;
 }
+/* Command Marks: a tick in the terminal's left padding beside each past
+ * command's prompt. Quiet unless the command failed. */
+.mark-gutter {
+  position: absolute;
+  inset: 0 auto 0 0;
+  width: 10px;
+  pointer-events: none;
+  z-index: 3;
+}
+.mark-tick {
+  position: absolute;
+  left: 3px;
+  width: 3px;
+  border-radius: 2px;
+  background: rgb(var(--fg-rgb) / 0.22);
+  pointer-events: auto;
+  transition: background-color 0.3s ease, transform 0.3s ease;
+}
+.mark-tick.failed {
+  background: var(--down);
+}
+.mark-tick.flash {
+  background: var(--accent);
+  transform: scaleX(1.5);
+}
+@media (prefers-reduced-motion: reduce) {
+  .mark-tick {
+    transition: none;
+  }
+}
+
 /* xterm opens in here: no padding, exactly .term's content box, so the
  * fit addon sizes rows and cols to the space that is really there. */
 .term-host {
@@ -1756,6 +1787,23 @@ body:not(.has-vscode) .pane-btn.vscode {
   overflow: hidden;
   white-space: nowrap;
   text-overflow: ellipsis;
+}
+.palette-badge {
+  flex: none;
+  padding: 0 5px;
+  border-radius: 4px;
+  font-size: 11px;
+  line-height: 16px;
+  color: var(--muted);
+  background: rgb(var(--fg-rgb) / 0.08);
+  font-variant-numeric: tabular-nums;
+}
+.palette-badge.bad {
+  color: var(--down);
+  background: color-mix(in srgb, var(--down) 14%, transparent);
+}
+.palette-item.active .palette-badge:not(.bad) {
+  color: rgb(255 255 255 / 0.85);
 }
 .palette-detail {
   min-width: 0;

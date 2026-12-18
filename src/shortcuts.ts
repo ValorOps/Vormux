@@ -27,6 +27,11 @@ const DEFAULTS: [id: string, title: string, mac: string, pc: string][] = [
   ["sidebar", "Hide or show the sidebar", "Ctrl+Meta+KeyS", "Ctrl+Shift+KeyS"],
   ["settings", "Settings", "Meta+Comma", "Ctrl+Comma"],
   ["rack", "Rack view (every session on one board)", "Shift+Meta+KeyR", "Ctrl+Shift+KeyR"],
+  // Command Marks: past commands in the focused terminal.
+  ["prev-command", "Jump to the previous command", "Meta+ArrowUp", "Ctrl+Shift+ArrowUp"],
+  ["next-command", "Jump to the next command", "Meta+ArrowDown", "Ctrl+Shift+ArrowDown"],
+  ["copy-output", "Copy the last command's output", "Shift+Meta+KeyC", "Ctrl+Alt+Shift+KeyC"],
+  ["recent-commands", "Recent commands in this terminal", "Shift+Meta+KeyK", "Ctrl+Shift+KeyH"],
 ];
 
 export const ACTIONS: ShortcutAction[] = DEFAULTS.map(([id, title, mac, pc]) => ({ id, title, combo: isMac ? mac : pc }));

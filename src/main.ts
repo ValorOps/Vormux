@@ -15,6 +15,7 @@ import { hostLabel } from "./hosts";
 import { PaneEvents, PaneView, SIDES, SavedTile, Side, SplitDir, Tiles, Workspace, keepInside, makeFloating, parking, unfloat } from "./panes";
 import { MenuItem, showInfo, showMenu } from "./menu";
 import { adoptSettings, applyAppearance, onSettingsChange, setSetting, settings, setWindowsBuild } from "./settings";
+import { ago, CommandMark, formatDuration, recentCommands } from "./marks";
 import { ACTIONS, actionFor, comboFor, comboLabel, hint, toolDigit, toolKeyLabel } from "./shortcuts";
 import { editNote, noteColor, noteFor, noteSummary, onNoteChange } from "./notes";
 import { Command, Palette } from "./palette";
@@ -967,7 +968,88 @@ const actions: Record<string, () => void> = {
   sidebar: () => toggleSidebar(),
   settings: () => openSettings(),
   rack: () => toggleRack(),
+  "prev-command": () => termInUse()?.marks.jump(-1),
+  "next-command": () => termInUse()?.marks.jump(1),
+  "copy-output": () => copyLastOutput(),
+  "recent-commands": () => openRecentCommands(false),
 };
+
+// ---- Command Marks ----
+
+/** The terminal shortcuts act on: the one with the keyboard, else the workspace's. */
+function termInUse(): Session | null {
+  return (focused?.visible ? focused : current?.main) ?? null;
+}
+
+/** Copy what the last command in the focused terminal printed. */
+function copyLastOutput(): void {
+  const s = termInUse();
+  const m = s?.lastCommand();
+  if (!s || !m) {
+    return toast(
+      s && !s.commands.integrated
+        ? "This terminal doesn't report its commands (no shell integration), so there's no output to copy."
+        : "No finished command to copy yet.",
+      false,
+    );
+  }
+  copyOutput(s, m);
+}
+
+function copyOutput(s: Session, m: CommandMark): void {
+  const text = s.outputOf(m);
+  if (text === null) return toast("That command has scrolled out of the scrollback.", false);
+  const what = m.command ? `“${m.command.length > 40 ? `${m.command.slice(0, 39)}…` : m.command}”` : "the last command";
+  if (!text) return toast(`${what[0].toUpperCase()}${what.slice(1)} printed nothing.`, true);
+  const lines = text.split("\n").length;
+  navigator.clipboard
+    .writeText(text)
+    .then(
+      () => toast(`Copied ${lines} line${lines === 1 ? "" : "s"} of output from ${what}.`, true),
+      () => toast("Couldn't copy to the clipboard.", false),
+    );
+}
+
+/** Put a past command at the prompt, without running it. */
+function typeCommand(s: Session, m: CommandMark): void {
+  if (!s.typeAtPrompt(m.command)) toast("A command is running in this terminal. Try again at the prompt.", false);
+}
+
+/** ⌘K entries for one terminal's past commands, newest first. */
+function commandEntries(s: Session, limit: number, insert: boolean): Command[] {
+  return recentCommands(s.commands.marks, limit).map((m) => {
+    const failed = m.exit !== null && m.exit !== 0;
+    const scroll = () => {
+      s.marks.reveal(m);
+      s.focus();
+    };
+    const type = () => typeCommand(s, m);
+    return {
+      group: "Command",
+      title: m.command,
+      badge: m.exit === null ? undefined : { text: failed ? `✗ ${m.exit}` : "✓", bad: failed },
+      detail: `${formatDuration(m.ms)} · ${ago(m.finishedAt)}`,
+      run: insert ? type : scroll,
+      alt: insert ? scroll : type,
+    };
+  });
+}
+
+/** The focused terminal's recent commands: ↩ scrolls to one (or types it, with `insert`). */
+function openRecentCommands(insert: boolean): void {
+  const s = termInUse();
+  if (!s) return;
+  const list = commandEntries(s, 50, insert);
+  if (!list.length) {
+    return toast(s.commands.integrated ? "No commands in this terminal yet." : "This terminal doesn't report its commands (no shell integration).", false);
+  }
+  if (palette.isOpen) palette.close();
+  palette.open(
+    list,
+    () => s.focus(),
+    insert ? "Type a past command at the prompt (it won't run)… ⌥↩ scrolls to it" : "Scroll to a past command… ⌥↩ types it at the prompt",
+  );
+}
 
 // Capture phase, so these never reach the terminal (and the shell).
 window.addEventListener(
@@ -1083,6 +1165,11 @@ function paletteCommands(): Command[] {
   }
   for (const t of tools) {
     out.push({ group: "Tool", title: t.name, detail: t.command, keys: t.key ? toolKeyLabel(t.key) : "", run: () => toggleTool(t) });
+  }
+  const term = termInUse();
+  if (term?.commands.marks.length) {
+    out.push({ group: "Action", title: "Type a past command at the prompt…", run: () => openRecentCommands(true) });
+    out.push(...commandEntries(term, 8, false));
   }
   for (const th of allThemes()) {
     out.push({ group: "Theme", title: th.name, detail: th.dark ? "dark" : "light", run: () => setSetting("theme", th.id) });
