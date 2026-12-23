@@ -10,6 +10,10 @@
 # TAURI_SIGNING_PRIVATE_KEY and TAURI_SIGNING_PRIVATE_KEY_PASSWORD), and the
 # release gets a latest.json. Installed copies of Vormux read latest.json from
 # the newest PUBLISHED release, so a draft reaches nobody until it's published.
+#
+# Mac signing: with the five APPLE_* repo secrets set, the Mac app is signed
+# with the Developer ID certificate, notarized by Apple and stapled. With none
+# of them set it's signed ad hoc, as before. README.md lists what each holds.
 name: Release
 
 on:
@@ -17,7 +21,7 @@ on:
     tags: ["v*"]
   # A change to this file builds both apps as a dry run (no release).
   pull_request:
-    paths: [".github/workflows/release.yml"]
+    paths: [".github/workflows/release.yml", "src-tauri/Entitlements.plist"]
 
 permissions:
   contents: write
@@ -74,17 +78,88 @@ jobs:
 
       - run: npm ci
 
+      - name: Check for the Apple signing secrets
+        id: apple
+        if: runner.os == 'macOS'
+        env:
+          APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
+          APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
+          APPLE_API_ISSUER: ${{ secrets.APPLE_API_ISSUER }}
+          APPLE_API_KEY_ID: ${{ secrets.APPLE_API_KEY_ID }}
+          APPLE_API_KEY_P8: ${{ secrets.APPLE_API_KEY_P8 }}
+        run: |
+          missing=()
+          for name in APPLE_CERTIFICATE APPLE_CERTIFICATE_PASSWORD APPLE_API_ISSUER APPLE_API_KEY_ID APPLE_API_KEY_P8; do
+            [ -n "${!name}" ] || missing+=("$name")
+          done
+          if [ ${#missing[@]} -eq 5 ]; then
+            echo "::warning::The APPLE_* secrets aren't set, so this Mac build is signed ad hoc and not notarized."
+            exit 0
+          fi
+          if [ ${#missing[@]} -gt 0 ]; then
+            echo "::error::Some Apple signing secrets are missing: ${missing[*]}"
+            exit 1
+          fi
+          # notarytool reads the App Store Connect key from a file.
+          key="$RUNNER_TEMP/notary-key.p8"
+          (umask 077 && printf '%s' "$APPLE_API_KEY_P8" | base64 --decode > "$key")
+          if ! grep -q "BEGIN PRIVATE KEY" "$key"; then
+            echo "::error::APPLE_API_KEY_P8 isn't a base64-encoded .p8 key"
+            exit 1
+          fi
+          echo "key_path=$key" >> "$GITHUB_OUTPUT"
+          # Open the certificate now, not after a long build. $(...) drops a
+          # line break pasted after the password, which would make it wrong.
+          p12="$RUNNER_TEMP/certificate.p12"
+          keychain="$RUNNER_TEMP/certificate-check.keychain-db"
+          trap 'rm -f "$p12"; security delete-keychain "$keychain" 2>/dev/null || true' EXIT
+          (umask 077 && printf '%s' "$APPLE_CERTIFICATE" | base64 --decode > "$p12")
+          security create-keychain -p check "$keychain"
+          security unlock-keychain -p check "$keychain"
+          if ! security import "$p12" -f pkcs12 -k "$keychain" -P "$(printf '%s' "$APPLE_CERTIFICATE_PASSWORD")"; then
+            echo "::error::APPLE_CERTIFICATE didn't open with APPLE_CERTIFICATE_PASSWORD"
+            exit 1
+          fi
+          identities=$(security find-identity -p codesigning "$keychain")
+          if ! grep -q "Developer ID Application" <<< "$identities"; then
+            echo "::error::APPLE_CERTIFICATE has no Developer ID Application certificate with its private key"
+            exit 1
+          fi
+          if grep -q "Apple Development" <<< "$identities"; then
+            echo "::error::APPLE_CERTIFICATE also holds an Apple Development certificate. Export only the Developer ID Application one."
+            exit 1
+          fi
+          echo "enabled=true" >> "$GITHUB_OUTPUT"
+
       - name: Build
-        # Not code-signed yet. "-" signs the Mac app ad hoc, so macOS offers
-        # "Open Anyway" instead of calling the download damaged. The updater
-        # key is separate from code signing: it signs the update files, and
-        # the app checks them against the public key in tauri.conf.json.
+        # With the Apple secrets, Tauri signs the Mac app with the Developer ID
+        # certificate (in a temporary keychain it makes and deletes), then has
+        # Apple notarize the app and staples it. Without them, "-" signs ad hoc,
+        # so macOS offers "Open Anyway" instead of calling the download damaged.
+        # The updater key is separate from code signing: it signs the update
+        # files, and the app checks them against the public key in
+        # tauri.conf.json.
         shell: bash
         env:
-          APPLE_SIGNING_IDENTITY: "-"
+          SIGN_MAC: ${{ steps.apple.outputs.enabled }}
+          # Tauri stops if the .p12 holds another kind of certificate.
+          APPLE_SIGNING_IDENTITY: ${{ steps.apple.outputs.enabled == 'true' && 'Developer ID Application' || '-' }}
+          APPLE_CERTIFICATE: ${{ steps.apple.outputs.enabled == 'true' && secrets.APPLE_CERTIFICATE || '' }}
+          APPLE_CERTIFICATE_PASSWORD: ${{ steps.apple.outputs.enabled == 'true' && secrets.APPLE_CERTIFICATE_PASSWORD || '' }}
+          APPLE_API_ISSUER: ${{ steps.apple.outputs.enabled == 'true' && secrets.APPLE_API_ISSUER || '' }}
+          # Tauri's name for the key ID.
+          APPLE_API_KEY: ${{ steps.apple.outputs.enabled == 'true' && secrets.APPLE_API_KEY_ID || '' }}
+          APPLE_API_KEY_PATH: ${{ steps.apple.outputs.key_path }}
           TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
         run: |
+          if [ "$SIGN_MAC" != true ]; then
+            # Tauri tries to use these even when they're empty.
+            unset APPLE_CERTIFICATE APPLE_CERTIFICATE_PASSWORD APPLE_API_ISSUER APPLE_API_KEY APPLE_API_KEY_PATH
+          else
+            # Drop a line break pasted after the password (see the check above).
+            APPLE_CERTIFICATE_PASSWORD=$(printf '%s' "$APPLE_CERTIFICATE_PASSWORD")
+          fi
           if [ -n "$TAURI_SIGNING_PRIVATE_KEY" ]; then
             npx tauri build ${{ matrix.args }} --config '{"bundle":{"createUpdaterArtifacts":true}}'
           elif [[ "$GITHUB_REF" == refs/tags/* ]]; then
@@ -94,6 +169,49 @@ jobs:
             # A pull request from a fork gets no secrets: build without update files.
             npx tauri build ${{ matrix.args }}
           fi
+
+      # Tauri signs the .dmg but only notarizes the app inside it.
+      - name: Notarize the disk image
+        if: steps.apple.outputs.enabled == 'true'
+        env:
+          APPLE_API_ISSUER: ${{ secrets.APPLE_API_ISSUER }}
+          APPLE_API_KEY_ID: ${{ secrets.APPLE_API_KEY_ID }}
+          APPLE_API_KEY_PATH: ${{ steps.apple.outputs.key_path }}
+        run: |
+          dmg=$(ls src-tauri/target/universal-apple-darwin/release/bundle/dmg/*.dmg)
+          auth=(--key "$APPLE_API_KEY_PATH" --key-id "$APPLE_API_KEY_ID" --issuer "$APPLE_API_ISSUER")
+          result=$(xcrun notarytool submit "$dmg" "${auth[@]}" --wait --output-format json)
+          echo "$result"
+          if [ "$(jq -r .status <<< "$result")" != Accepted ]; then
+            xcrun notarytool log "$(jq -r .id <<< "$result")" "${auth[@]}"
+            exit 1
+          fi
+          xcrun stapler staple "$dmg"
+
+      # Tauri doesn't fail when stapling does, so check what people will get:
+      # the app, the copy inside the update file, and the .dmg.
+      - name: Check the Mac signatures
+        if: steps.apple.outputs.enabled == 'true'
+        run: |
+          cd src-tauri/target/universal-apple-darwin/release/bundle
+          check_app() {
+            codesign --verify --deep --strict --verbose=2 "$1"
+            xcrun stapler validate "$1"
+            spctl --assess --type execute --verbose=2 "$1"
+          }
+          check_app macos/Vormux.app
+          for update in macos/*.app.tar.gz; do
+            [ -f "$update" ] || continue
+            mkdir "$RUNNER_TEMP/update"
+            tar -xzf "$update" -C "$RUNNER_TEMP/update"
+            check_app "$RUNNER_TEMP/update/Vormux.app"
+          done
+          xcrun stapler validate dmg/*.dmg
+          spctl --assess --type open --context context:primary-signature --verbose=2 dmg/*.dmg
+
+      - name: Delete the notarization key
+        if: always() && steps.apple.outputs.key_path != ''
+        run: rm -f "${{ steps.apple.outputs.key_path }}"
 
       - uses: actions/upload-artifact@v4
         with:

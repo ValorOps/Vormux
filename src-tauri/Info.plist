@@ -2,9 +2,31 @@
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
-  <!-- Get Info on a pane's folder asks Finder to open its info window. -->
+  <!-- What macOS shows when something in a pane asks for one of these. The
+       hardened runtime side is in Entitlements.plist. Vormux itself only uses
+       Apple events, to have Finder show Get Info for a pane's folder. -->
   <key>NSAppleEventsUsageDescription</key>
-  <string>Vormux asks Finder to show Get Info for the folder your terminal is in.</string>
+  <string>A program running in Vormux wants to control other apps. Vormux itself only asks Finder to show Get Info.</string>
+  <key>NSMicrophoneUsageDescription</key>
+  <string>A program running in Vormux wants to use the microphone.</string>
+  <key>NSCameraUsageDescription</key>
+  <string>A program running in Vormux wants to use the camera.</string>
+  <key>NSContactsUsageDescription</key>
+  <string>A program running in Vormux wants to access your contacts.</string>
+  <key>NSCalendarsUsageDescription</key>
+  <string>A program running in Vormux wants to access your calendars.</string>
+  <key>NSCalendarsFullAccessUsageDescription</key>
+  <string>A program running in Vormux wants to access your calendars.</string>
+  <key>NSRemindersUsageDescription</key>
+  <string>A program running in Vormux wants to access your reminders.</string>
+  <key>NSRemindersFullAccessUsageDescription</key>
+  <string>A program running in Vormux wants to access your reminders.</string>
+  <key>NSLocationUsageDescription</key>
+  <string>A program running in Vormux wants to use your location.</string>
+  <key>NSPhotoLibraryUsageDescription</key>
+  <string>A program running in Vormux wants to access your photo library.</string>
+  <key>NSLocalNetworkUsageDescription</key>
+  <string>A program running in Vormux wants to connect to devices on your local network, such as an SSH host.</string>
   <!-- Settings > Terminal > Default terminal app: Vormux can run scripts
        you double-click in Finder and open ssh:// links, like Terminal.
        "Alternate" rank: Vormux only takes them when you ask it to. -->

@@ -98,6 +98,18 @@ To publish a release: set the version in `package.json`, `src-tauri/Cargo.toml` 
 
 Updates: from 0.2.0 on, installed copies look for `latest.json` on the newest published release and offer to install it (Settings > About also has Check for Updates). The workflow signs the update files with the updater key in the repo secrets `TAURI_SIGNING_PRIVATE_KEY` and `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`, and writes `latest.json` into the draft. Keep a backup of that key: installed copies only accept updates signed with it, and its public half is in `src-tauri/tauri.conf.json`. A draft or prerelease reaches nobody, so an update goes out the moment the draft is published.
 
+Mac signing: when these repo secrets are set, the workflow signs the Mac app with a Developer ID certificate, has Apple notarize the app and the `.dmg`, and staples both. With none of them set, the Mac build is signed ad hoc and macOS warns the first time it's opened. With only some set, the build stops and names the missing ones.
+
+| Secret | What it holds |
+| --- | --- |
+| `APPLE_CERTIFICATE` | The Developer ID Application certificate and its private key, exported as a `.p12` and base64-encoded: `base64 -i Certificates.p12 \| pbcopy`. Export only that certificate. |
+| `APPLE_CERTIFICATE_PASSWORD` | The password set when exporting the `.p12` |
+| `APPLE_API_ISSUER` | The Issuer ID from App Store Connect > Users and Access > Integrations > App Store Connect API (Team Keys) |
+| `APPLE_API_KEY_ID` | The key's Key ID, from the same page. The Developer role is enough. |
+| `APPLE_API_KEY_P8` | The key's `.p8` file, base64-encoded: `base64 -i AuthKey_<Key ID>.p8 \| pbcopy` |
+
+The entitlements the hardened runtime needs are in `src-tauri/Entitlements.plist`.
+
 ## Windows
 
 Vormux runs on Windows 10 and 11. Download the `.exe` installer (installs for your user, no admin needed) or the `.msi` from the [latest release](https://github.com/ValorOps/Vormux/releases/latest). Every push to `main` and every pull request also builds the installers on GitHub Actions: open the **Windows build** run on the [Actions tab](https://github.com/ValorOps/Vormux/actions/workflows/windows.yml) and download **Vormux-Windows-installers** under Artifacts. The installers aren't signed yet, so Windows SmartScreen warns the first time: choose **More info**, then **Run anyway**. Signing through the SignPath Foundation is in progress; see the [code signing policy](#code-signing-policy).
