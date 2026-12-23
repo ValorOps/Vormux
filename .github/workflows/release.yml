@@ -108,6 +108,27 @@ jobs:
             exit 1
           fi
           echo "key_path=$key" >> "$GITHUB_OUTPUT"
+          # Open the certificate now, not after a long build. $(...) drops a
+          # line break pasted after the password, which would make it wrong.
+          p12="$RUNNER_TEMP/certificate.p12"
+          keychain="$RUNNER_TEMP/certificate-check.keychain-db"
+          trap 'rm -f "$p12"; security delete-keychain "$keychain" 2>/dev/null || true' EXIT
+          (umask 077 && printf '%s' "$APPLE_CERTIFICATE" | base64 --decode > "$p12")
+          security create-keychain -p check "$keychain"
+          security unlock-keychain -p check "$keychain"
+          if ! security import "$p12" -f pkcs12 -k "$keychain" -P "$(printf '%s' "$APPLE_CERTIFICATE_PASSWORD")"; then
+            echo "::error::APPLE_CERTIFICATE didn't open with APPLE_CERTIFICATE_PASSWORD"
+            exit 1
+          fi
+          identities=$(security find-identity -p codesigning "$keychain")
+          if ! grep -q "Developer ID Application" <<< "$identities"; then
+            echo "::error::APPLE_CERTIFICATE has no Developer ID Application certificate with its private key"
+            exit 1
+          fi
+          if grep -q "Apple Development" <<< "$identities"; then
+            echo "::error::APPLE_CERTIFICATE also holds an Apple Development certificate. Export only the Developer ID Application one."
+            exit 1
+          fi
           echo "enabled=true" >> "$GITHUB_OUTPUT"
 
       - name: Build
@@ -135,6 +156,9 @@ jobs:
           if [ "$SIGN_MAC" != true ]; then
             # Tauri tries to use these even when they're empty.
             unset APPLE_CERTIFICATE APPLE_CERTIFICATE_PASSWORD APPLE_API_ISSUER APPLE_API_KEY APPLE_API_KEY_PATH
+          else
+            # Drop a line break pasted after the password (see the check above).
+            APPLE_CERTIFICATE_PASSWORD=$(printf '%s' "$APPLE_CERTIFICATE_PASSWORD")
           fi
           if [ -n "$TAURI_SIGNING_PRIVATE_KEY" ]; then
             npx tauri build ${{ matrix.args }} --config '{"bundle":{"createUpdaterArtifacts":true}}'
